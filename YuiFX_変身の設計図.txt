@@ -1,0 +1,172 @@
+YuiFX の変身の設計図
+
+これは、MMD のツール「YuiFX」で使う「変身」（モデルの服の見た目を、別の見た目に変える物）を、AI に作ってもらうための説明書です。
+この文を読んだ AI は、まず次のとおりに返してください。
+
+  読みました。YuiFX の変身の設計図ですね。何を作りますか？ 下に書いてください。
+  ① 変身の名前（全角 10 文字まで・記号と空白なし）：
+  ② どんな見た目に変わるか：
+  ここから下は、決めたい時だけ書いてください（書かなければ、こちらで決めます）。
+  ③ 模様の大きさ：小さい ／ ふつう ／ 大きい
+  ④ 光る：はい ／ いいえ
+
+利用者が ①② を書いたら、下の決まりのとおりにファイルを 1 つだけ作り、コードブロックで全文を返してください（ファイルにして渡さないでください）。
+利用者は、返ってきた文をメモ帳などに貼って保存し、MMD の上のメニュー［YuiFX］→［YuiFX の素材を追加…］に入れます。ファイルの名前は何でも構いません。
+
+■ 1. しくみ
+・変身は、関数 1 つです。画面の 1 点ごとに呼ばれ、その点の「材質」を書きかえます。光の当たり方や影は YuiFX が計算するので、書きません。
+・強さ k（0〜1）が渡されます。0 は元の姿、1 は変わりきった姿です。k が 0 から 1 へ動く間、なめらかに変わるようにしてください。
+・付くつまみは「強さ」1 本だけです。ほかのつまみは作れません。
+・変わるのは服と小物です。顔・髪・肌は YuiFX が外します。
+・絵（画像）やほかのファイルは読めません。計算だけで描いてください。
+
+■ 2. 返す形（この形のまま。名前と式の中だけ変える）
+
+window.YUIFX_HENSHIN = window.YUIFX_HENSHIN || {};
+YUIFX_HENSHIN["変身の名前"] = `
+void henshin(inout YMS s, YMG G, float k) {
+    // ここに書く
+}
+`;
+
+・関数の名前と引数は、必ず void henshin(inout YMS s, YMG G, float k) にしてください。
+・手伝いの関数を、henshin の上に書いて構いません（例：float band(float y) { … }）。
+・言語は HLSL（DirectX 9・ps_3_0）です。
+
+■ 3. 書きかえられる物（s＝その点の材質）
+・s.base   float3  色（0〜1）。例：s.base = lerp(s.base, float3(0.02, 0.02, 0.05), k);
+・s.emi    float3  自分で光る色。足し算で使います。例：s.emi += float3(1.0, 0.3, 0.6) * 模様 * k;   1 を超えると、まわりににじみます
+・s.rough  float   ざらつき（0＝鏡のようにつるつる・1＝つやなし）
+・s.metal  float   金属らしさ（0〜1）
+・s.sheen  float   布のふちの白っぽいつや（0〜1）
+・s.N      float3  面の向き。傾けると、でこぼこ・切り子・うろこに見えます（下の Pert で傾けます）
+・s.film   float   表面に乗る、すきとおった膜のつや（0〜1）。宝石・ガラス・ぬれた感じは、これで出します
+・s.filmR  float   膜のざらつき（0.05＝鏡のよう・0.3＝ぼんやり）
+・s.filmN  float3  膜の面の向き。ふつうは G.N を入れます。傾けると、切り子の面ごとに照りが変わります
+・s.irid   float3  玉虫の照りの色（0＝なし）。見る向きで色が変わる照りを足します
+・s.glint  float   スパンコールのような、点の強い照り（0〜1）
+・s.aniso  float   髪やサテンのような、すじのあるつや（0〜1）
+・s.sss    float   光が中にしみこむやわらかさ（0〜1）
+・s.occ    float   影（1＝なし・0＝真っ暗）。割れ目の中などを暗くします
+・別の材質に変わりきる時は、元の質感を消してください。例：s.metal *= 1 - k; s.sheen *= 1 - k; s.aniso *= 1 - k;
+・見ばえのこつ：色（s.base）を変えるだけでは、平らなぬり絵に見えます。出来のよい変身は、色を暗くして s.emi で光らせ、s.film でつやを乗せ、見る向き（G.V）で中身がずれるようにしています。下の見本を手本にしてください。
+
+■ 4. 読める物（G＝その点の形）
+・G.Q   float3  立った姿での場所（MMD の長さ。身長はおよそ 20。y が高さ）。ポーズを変えても、体の同じ所は同じ値です。模様はこれで描きます
+・G.Nq  float3  立った姿での面の向き
+・G.N   float3  今の面の向き
+・G.V   float3  見ている向き（その点からカメラへ）
+・G.hem float   すそ・そで口などの、布のふちからの長さ（0＝ふち）。ふちを光らせる時に使います。例：exp(-G.hem * 7)
+・G.px  float   その点で、画面の 1 ドットが MMD の長さでいくつか。細い線がちらつかないように、線の太さに足して使います
+・YM_Time float 時間（秒）。動く模様に使います
+
+■ 4-1. 利用者が ③④ を書いた時
+・③ 模様の大きさ：小さい＝くり返しの 1 ます 0.5／ふつう＝1.0／大きい＝2.0（水玉やしまの太さも、同じ割合で変えます）。
+・④ 光る：はい＝s.emi に光を足す／いいえ＝s.emi には何も足さない。
+・書いていない時は、② に合わせてあなたが決めます。
+
+■ 4-2. 大きさの目安（大事。小さすぎると、何も変わっていないように見えます）
+・体の大きさ：身長およそ 20・肩はば およそ 3.5・腕の太さ およそ 0.8・スカートの長さ およそ 3。
+・全身が映る絵で、はっきり見える模様の大きさは 0.4 以上です。水玉なら半径 0.3〜0.6、しまなら幅 0.3〜1.0 にしてください。0.1 より小さい物は、点にしか見えません。
+・くり返しの 1 ますは、1.0 前後にしてください。例：float2 c = Flat(G.Q, G.Nq) / 1.2;（1 ます 1.2）。G.Q * 2 より大きい数を掛けると、1 ますが 0.5 より小さくなります。
+・水玉・ます目・しまは、floor(G.Q * …) の立体のますではなく、Flat の平らな場所で描いてください。立体のますに玉を置くと、服の面に当たらない玉がほとんどで、数個しか見えません。
+・「たまに出る」「ところどころ」と頼まれた時も、全身の絵で 10 個以上は見える数にしてください。出す割合を 3 割より下げないでください。
+
+■ 5. 使える道具（関数）
+・float  V3(float3 p)    なめらかな乱れ（0〜1）
+・float  F3(float3 p)    細かさを重ねた乱れ（0〜1）
+・float  H31(float3 p)   ばらばらの乱数（0〜1）
+・float3 H33(float3 p)   ばらばらの乱数 3 つ
+・float2 Flat(float3 Q, float3 n)   体の面を平らな紙に広げた場所。使い方：float2 p = Flat(G.Q, G.Nq);   しま・水玉・ます目はこれで描きます
+・float3 Pert(YMG G, float3 N, float3 g)   面の向き N を、g（-0.5〜0.5 の数 3 つ）のぶんだけ傾けた向き。例：s.N = Pert(G, G.N, (float3(V3(G.Q * 9), V3(G.Q * 9 + 17), V3(G.Q * 9 + 31)) - 0.5) * 1.1);
+・float4 Crack(float3 p)   ひび・結晶・切り子のます。x＝いちばん近い境目までの長さ（0＝境目の上）、yzw＝そのかけらごとの乱数（0〜1）
+・float3 Film3(float x)    虹色（しゃぼん玉の膜の色）。x を動かすと色が回ります
+・float3 ToRest(float3 v, float3 N, float3 Nq)   今の向き v を、立った姿での向きに直します。奥行きのある模様（宝石の中・のぞき窓）に使います。例：float3 vr = ToRest(G.V, G.N, G.Nq);
+・HLSL にはじめからある関数（sin・cos・lerp・saturate・smoothstep・pow・frac・floor・abs・length・dot・step・max・min など）
+
+■ 6. 書き方の決まり（守らないと入りません）
+・# で始まる行（#define・#include）は使えません。
+・" と ` と ${ は使えません。
+・texture・sampler・technique・pass は使えません。
+・変数と関数の名前は、半角の英数字にしてください。日本語は // の説明の行だけにしてください。
+・くり返し（for）は 4 回までにして、[unroll] か [loop] を付けてください。例：[unroll] for (int i = 0; i < 2; i++) { … }
+・式を長くしすぎないでください。全部で 3,000 字までが目安です。
+・見本と同じ名前（宝石見本・星空見本・みずたま）は使わないでください。
+
+■ 7. 見本（YuiFX にはじめから入っている変身の、本物の式です。この出来を目安にしてください）
+
+見本 1（宝石：表に切り子の面、奥に結晶の面が見える。見る向きで中がずれて、奥行きが出る）
+
+window.YUIFX_HENSHIN = window.YUIFX_HENSHIN || {};
+YUIFX_HENSHIN["宝石見本"] = `
+void henshin(inout YMS s, YMG G, float k) {
+    float3 vr = ToRest(G.V, G.N, G.Nq);
+    float mx = max(s.base.r, max(s.base.g, s.base.b)), l = sqrt(dot(s.base, float3(0.3, 0.59, 0.11)));
+    float sat = saturate((mx - min(s.base.r, min(s.base.g, s.base.b))) / max(mx, 0.02) * 2.2 - 0.3);
+    // 元の服の色を宝石の色にする（灰色や白の服は、サファイアからダイヤの色）
+    float3 hue = lerp(lerp(float3(0.05, 0.16, 1.0), float3(0.55, 0.80, 1.0), saturate(l * 1.3 - 0.3)), s.base / max(mx, 0.04), sat);
+    hue = lerp(hue, hue * hue, 0.5); float3 acc = 0; float e = 0;
+    // 表の切り子で、見る向きが折れて中へ入る
+    float4 f = Crack(G.Q * 1.9 + 9); float3 fq = normalize(G.Nq + (f.yzw - 0.5) * 1.25), rr = normalize(refract(-vr, fq, 0.62) + 1e-4);
+    // 奥の結晶の面 2 枚。面ごとに照りと虹色
+    [unroll] for (int i = 0; i < 2; i++) {
+        float4 c = Crack((G.Q + rr * (0.30 + 0.45 * i)) * (2.4 - 0.7 * i) + i * 5); float3 fn = normalize(c.yzw - 0.5);
+        float a = dot(reflect(rr, fn), normalize(float3(0.35, 0.8, -0.5))); float fl = pow(saturate(a * 0.5 + 0.5), 7);
+        acc += (hue * (0.04 + 1.5 * fl) + Film3(a * 1.7 + c.y) * fl * fl * 0.55) * (1 - 0.35 * i); e += exp(-c.x * 40) * (0.5 - 0.2 * i);
+    }
+    float ed = exp(-f.x * 26);
+    s.N = normalize(lerp(s.N, G.N, k)); s.base = lerp(s.base, hue * 0.05, k);
+    s.emi += k * (acc * 0.42 + hue * (e * 0.12 + ed * 0.30));
+    s.rough = lerp(s.rough, 0.08, k); s.metal *= 1 - k; s.sheen *= 1 - k; s.aniso *= 1 - k;
+    s.film = max(s.film, k); s.filmR = lerp(s.filmR, 0.07, k);
+    s.filmN = normalize(lerp(s.filmN, Pert(G, G.N, (f.yzw - 0.5) * 1.3), k));
+}
+`;
+
+見本 2（星空：服が宇宙をのぞく窓になる。星は奥にあるので、体が動いても流れない。星がまたたく）
+
+window.YUIFX_HENSHIN = window.YUIFX_HENSHIN || {};
+YUIFX_HENSHIN["星空見本"] = `
+void henshin(inout YMS s, YMG G, float k) {
+    float3 rv = ToRest(G.V, G.N, G.Nq), d = G.Q * 0.0150 - rv * 0.016 + float3(0.31, 0.17, 0.73), ax = normalize(G.Nq);
+    // 銀河のもやと、暗い筋
+    float n1 = F3(d * 7.0), n2 = F3(d * 12.0 + 5 + n1 * 1.5), lane = F3(d * 9.0 + 21 + n2);
+    float m = smoothstep(0.42, 0.72, n1) * (0.25 + 0.75 * smoothstep(0.35, 0.65, n2)); m *= 1 - 0.75 * smoothstep(0.50, 0.62, lane);
+    float3 nc = lerp(float3(0.07, 0.05, 0.42), float3(0.62, 0.07, 0.52), smoothstep(0.38, 0.66, n2));
+    nc = lerp(nc, float3(0.06, 0.46, 0.72), smoothstep(0.52, 0.72, V3(d * 8 + 13)) * 0.8);
+    float3 acc = nc * m * 0.85 + float3(1.0, 0.75, 0.85) * pow(m, 4) * 0.5 + float3(0.003, 0.004, 0.014);
+    // 星：奥行きのちがう 4 枚。明るい星は少しだけ
+    [loop] for (int i = 0; i < 4; i++) {
+        float z = 34.0 + i * 26.0; float3 p = d * z + i * 7.3, c = floor(p), h = H33(c + i * 3.1);
+        float3 v = p - c - (0.25 + 0.5 * h); v -= ax * dot(v, ax) * 0.85; float q = dot(v, v), mag = pow(h.x, 5);
+        float w = 0.0016 + 0.0035 * mag;
+        acc += (0.35 + 3.2 * mag) * exp(-q / w) * lerp(float3(0.55, 0.72, 1), float3(1, 0.80, 0.55), h.y) * (0.65 + 0.35 * sin(YM_Time * (1 + 3 * h.x) + h.y * 40)) + mag * mag * 0.22 * exp(-q * 45) * float3(0.4, 0.6, 1);
+    }
+    float fr = pow(1 - saturate(dot(G.N, G.V)), 3.5);
+    s.N = normalize(lerp(s.N, G.N, k)); s.base = lerp(s.base, float3(0.004, 0.004, 0.010), k);
+    s.emi += k * (acc + float3(0.20, 0.32, 0.95) * fr * 0.5);
+    s.rough = lerp(s.rough, 0.35, k); s.metal *= 1 - k; s.sheen *= 1 - k; s.aniso *= 1 - k; s.sss *= 1 - k;
+    s.film = max(s.film, k * 0.22); s.filmR = lerp(s.filmR, 0.16, k); s.filmN = G.N;
+}
+`;
+
+見本 3（水玉：模様の大きさと数の付け方の例）
+
+window.YUIFX_HENSHIN = window.YUIFX_HENSHIN || {};
+YUIFX_HENSHIN["みずたま"] = `
+// 白い服に、黒い水玉がゆっくり出たり消えたりする
+void henshin(inout YMS s, YMG G, float k) {
+    float2 c = Flat(G.Q, G.Nq) / 1.2;                      // 1 ます 1.2
+    float2 id = floor(c), f = frac(c) - 0.5;
+    float h = H31(float3(id, 7.0));
+    float on = step(0.5, h) * (0.5 + 0.5 * sin(YM_Time * 0.8 + h * 40.0));   // 半分のますに出る
+    float r = 0.30;                                        // 半径（ますの中での大きさ。0.30 × 1.2 ＝ およそ 0.36）
+    float e = max(0.02, G.px / 1.2);
+    float dot1 = (1.0 - smoothstep(r - e, r + e, length(f))) * on;
+    s.base = lerp(s.base, lerp(float3(0.95, 0.95, 0.97), float3(0.03, 0.03, 0.04), dot1), k);
+    s.rough = lerp(s.rough, 0.8, k);
+}
+`;
+
+■ 8. 入らなかった時
+YuiFX が「追加できませんでした」と出した時は、そこに出た文を利用者が貼ります。その文のとおりに直して、もう一度、全文を返してください。

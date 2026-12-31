@@ -1,0 +1,1089 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YuiFX</title>
+<meta name="description" content="MMD の中で動く、空間エフェクトエンジン。光、天候、ステージ、エフェクトを、MMD の画面で演出できます。">
+<meta property="og:type" content="website"><meta property="og:site_name" content="YuiFX"><meta property="og:title" content="YuiFX"><meta property="og:description" content="MMD の中で動く、空間エフェクトエンジン。光、天候、ステージ、エフェクトを、MMD の画面で演出できます。"><meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1:wght@200;400;700&display=swap">
+<style>
+/* 色はここだけ。--a と --b がピンク紫（ボタンと細い線にだけ使う） */
+:root{color-scheme:dark;--bg:#07050c;--ink:#f4f2f8;--sub:#a49fb3;--line:#272231;--a:#e2368f;--b:#7a46f0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.85 "M PLUS 1","Yu Gothic UI","Noto Sans CJK JP",sans-serif;overflow-x:clip;line-break:strict}
+img{display:block;width:100%;height:auto}
+h1,h2,h3,p,ul,figure{margin:0;padding:0}
+a{color:inherit}
+:focus-visible{outline:2px solid #c9a7ff;outline-offset:3px}
+.pad{padding-left:max(6vw,20px,env(safe-area-inset-left,0px));padding-right:max(6vw,20px,env(safe-area-inset-right,0px))}
+
+.sw button{min-width:32px;min-height:30px;margin:0 2px;border:1px solid #888;border-radius:4px;background:#fff;font:inherit;cursor:pointer}.sw button[aria-pressed=true]{background:#4a2a7a;color:#fff;border-color:#4a2a7a}
+
+/* 上の帯 */
+.bar{position:sticky;top:0;z-index:5;height:60px;display:flex;align-items:center;gap:clamp(14px,2.6vw,38px);background:#07050ce6;backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar .home{flex:none;width:70px}
+.tabs{flex:1;display:flex;gap:clamp(16px,2.6vw,38px);overflow-x:auto;scrollbar-width:none}
+.tabs a{flex:none;display:flex;align-items:center;height:60px;text-decoration:none;color:var(--sub);font-size:15px}
+.tabs a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 34px;border:0;border-radius:2px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer;color:#fff;background:linear-gradient(100deg,var(--a),var(--b))}
+.btn:hover{filter:brightness(1.12)}
+.btn.s{min-height:38px;padding:0 18px;font-size:14px}
+.btn.g{background:none;box-shadow:inset 0 0 0 1px #6c6580;font-weight:400}
+.btn.g:hover{box-shadow:inset 0 0 0 1px var(--ink);filter:none}
+@media(max-width:700px){.bar .home,.tabs .l{display:none}.bar{gap:10px}.tabs{gap:8px}.tabs a{font-size:12px}.bar .btn.s{padding:0 10px;font-size:12px}}
+
+/* トップ：大きな絵 1 枚 */
+.hero{position:relative;height:calc(100svh - 60px);min-height:560px;overflow:hidden;display:flex;align-items:center}
+.hero>img{position:absolute;inset:0;height:100%;object-fit:cover;object-position:50% 0}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#07050cf2 0,#07050cb0 30%,#07050c00 58%),linear-gradient(#07050c00 70%,#07050c 100%)}
+/* ミクに付けた引き出し線：背景の絵と同じ縦横・同じ置き方（ずれない）。縦に長い窓では切れるので出さない */
+.hero>.lab{z-index:1;pointer-events:none}@media(max-aspect-ratio:3/2){.hero>.lab{display:none}}
+.say{position:relative;z-index:1;width:min(100%,560px)}
+.credit{position:absolute;z-index:1;right:max(6vw,20px);bottom:18px;max-width:46%;text-align:right;color:#b9b4c6;opacity:.7;font-size:12px;line-height:1.6}
+@media(max-width:760px){.credit{bottom:8px;max-width:none;font-size:11px}}
+.tag{display:flex;align-items:center;gap:14px;color:var(--sub);font-size:13px;letter-spacing:.18em;margin-bottom:26px}
+.tag::before{content:"";width:44px;height:2px;background:linear-gradient(90deg,var(--a),var(--b))}
+.say h1{width:clamp(230px,25vw,360px);margin-left:-1.5%}
+.lead{font-weight:200;font-size:clamp(21px,2.2vw,31px);line-height:1.5;margin-top:22px}
+.say .sub{color:var(--sub);margin-top:6px}
+.get{display:flex;flex-wrap:wrap;gap:12px;margin-top:34px}
+.facts{list-style:none;display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:22px;color:var(--sub);font-size:14px}
+.facts li+li::before{content:"";display:inline-block;width:1px;height:11px;background:#4b4459;margin-right:22px}
+@media(max-width:760px){
+ .hero{align-items:flex-end;padding-bottom:36px}
+ .hero::after{background:linear-gradient(#07050c33 0,#07050c66 35%,#07050cf0 68%,#07050c 100%)}
+ .facts li+li::before{display:none}
+}
+
+/* Yui の段 */
+.yui{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:clamp(20px,4vw,56px);align-items:center;margin-bottom:clamp(48px,7vw,96px)}
+.yui .tag{margin-bottom:18px}.yui .h{margin-bottom:12px}.yui .sub{color:var(--sub)}.yui .sub{line-height:2}.yui .sub+.sub{margin-top:14px}
+.yimg{margin:0;aspect-ratio:16/9;border:1px solid var(--line);overflow:hidden}.yimg img{display:block;width:100%;height:100%;object-fit:cover}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pair figure{position:relative;aspect-ratio:16/10;background:#0f0c16;border:1px solid var(--line);overflow:hidden}
+.pair img{position:absolute;inset:0;height:100%;object-fit:cover}
+.pair figcaption{position:absolute;left:10px;top:10px;padding:1px 12px;font-size:13px;letter-spacing:.08em;background:#07050ccc;color:var(--sub);border:1px solid #4b4459}
+.pair .on figcaption{color:#fff;border:0;background:linear-gradient(100deg,var(--a),var(--b))}
+@media(max-width:800px){.yui{grid-template-columns:minmax(0,1fr)}}
+/* 下：できる事 */
+.ft .tag{margin-bottom:18px}.ft .h{margin-bottom:26px}
+.list{padding-block:clamp(44px,6vw,84px)}
+.in{max-width:1240px;margin-inline:auto}
+.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2vw,28px)}
+.four>*{display:block;text-decoration:none}
+.four img{aspect-ratio:16/9;object-fit:cover;filter:saturate(.9) brightness(.86);transition:filter .3s}
+.four>*:hover img{filter:none}
+.four b{display:block;font-weight:200;font-size:13px;letter-spacing:.2em;color:var(--sub);margin:16px 0 2px}
+.four h2{font-weight:700;font-size:18px;line-height:1.5}
+.four p{color:var(--sub);font-size:14px;line-height:1.7;margin-top:4px}
+@media(max-width:1000px){.four{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 16px}}
+.sec{margin-top:clamp(44px,6vw,80px);padding-top:26px;border-top:1px solid var(--line)}
+.h{font-weight:200;font-size:clamp(22px,2.4vw,30px);line-height:1.4;margin-bottom:20px}
+.ui{border:1px solid var(--line)}
+.mv{margin:0 0 clamp(48px,7vw,96px)}
+.movie{aspect-ratio:16/9;max-width:960px;display:grid;place-content:center;background:#0f0c16;border:1px solid var(--line);color:var(--sub)}
+.movie:has(iframe){display:block}.movie iframe{display:block;width:100%;height:100%;border:0}
+.env{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px clamp(16px,3vw,40px);margin:0}.env div{border-left:2px solid var(--line);padding-left:18px}.env dt{color:var(--sub);font-size:14px}.env dd{margin:0}@media(max-width:1000px){.env{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.env{grid-template-columns:minmax(0,1fr)}}
+.faq{border-top:1px solid var(--line)}.faq details{border-bottom:1px solid var(--line)}.faq summary{cursor:pointer;padding:16px 0}.faq summary::marker{color:var(--a)}.faq a{color:var(--ink)}.faq details>img.ui{max-width:min(100%,420px);height:auto;margin:0 0 20px 1.1em}.faq details>.cmp{grid-template-columns:1fr 1fr!important;max-width:520px;margin:0 0 20px 1.1em}.faq p{color:var(--sub);padding:0 0 18px 1.1em;max-width:44em}
+.go{margin-top:24px;display:flex;flex-wrap:wrap;gap:12px}
+footer .h{font-size:18px;margin-bottom:10px;color:var(--ink)}
+.next{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-top:clamp(40px,5vw,68px);padding-top:26px;border-top:1px solid var(--line)}
+.next p{color:var(--sub)}
+.next p b{color:var(--ink);font-weight:400}
+
+
+/* 中のページ */
+.page{padding-block:clamp(40px,6vw,84px)}
+.pt{font-weight:200;font-size:clamp(30px,4.2vw,50px);line-height:1.3;margin:0 0 clamp(28px,4vw,48px)}
+.page>.in>.tag{margin-bottom:16px}
+.blk{padding:clamp(30px,4vw,52px) 0;border-top:1px solid var(--line)}
+.blk>b{display:block;font-weight:200;font-size:13px;letter-spacing:.2em;color:var(--sub);margin-bottom:4px}
+.blk .h{margin-bottom:10px}.blk .sub{color:var(--sub);max-width:46em}
+.h3{font-weight:400;font-size:18px;margin:28px 0 14px}.mt{margin-top:clamp(44px,6vw,72px)}
+.thumbs{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:14px 10px;margin-top:24px}
+.thumbs.w{grid-template-columns:repeat(4,minmax(0,1fr))}
+.thumbs img,.shade img{aspect-ratio:16/9;object-fit:cover}
+.thumbs figcaption{font-size:12px;line-height:1.4;padding-top:5px;color:var(--sub)}
+.shade{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:24px}
+.shade img{aspect-ratio:4/3}
+.shade figcaption{font-size:13px;line-height:1.6;padding-top:8px;color:var(--sub)}.shade figcaption b{display:block;color:var(--ink);font-weight:700;font-size:15px}
+@media(max-width:900px){.thumbs{grid-template-columns:repeat(4,minmax(0,1fr))}.thumbs.w{grid-template-columns:repeat(2,minmax(0,1fr))}.shade{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.steps{list-style:none;counter-reset:s;border-top:1px solid var(--line);margin:28px 0 0;padding:0}
+.steps>li{counter-increment:s;display:grid;grid-template-columns:64px minmax(0,1fr);gap:0 12px;padding:24px 0;border-bottom:1px solid var(--line)}
+.steps>li::before{content:counter(s,decimal-leading-zero);font-weight:200;font-size:30px;line-height:1.2;background:linear-gradient(100deg,var(--a),var(--b));-webkit-background-clip:text;background-clip:text;color:transparent}
+.steps h3{font-weight:700;font-size:18px;line-height:1.5}.steps p{color:var(--sub);max-width:40em}
+.use>li{grid-template-columns:64px minmax(0,5fr) minmax(0,7fr);gap:14px 28px;padding:32px 0}
+@media(max-width:760px){.steps>li,.use>li{grid-template-columns:48px minmax(0,1fr);gap:14px 8px}.use>li>img{grid-column:1/-1}}
+/* 操作方法：左に目次、右は選んだ章だけ */
+.man{display:grid;grid-template-columns:200px minmax(0,1fr);gap:clamp(28px,4.5vw,64px);align-items:start}
+.toc{position:sticky;top:120px;display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.toc a{padding:8px 0 8px 18px;margin-left:-1px;border-left:2px solid transparent;color:var(--sub);text-decoration:none;font-size:15px}.toc a:hover{color:var(--ink)}
+.toc a[aria-current]{color:var(--ink);border-color:var(--a)}.toc .out{margin-top:14px;padding-top:16px;position:relative;font-size:14px}.toc .out::before{content:"";position:absolute;left:18px;right:0;top:0;height:1px;background:var(--line)}
+.ct{font-weight:200;font-size:clamp(24px,2.8vw,34px);line-height:1.4;margin-bottom:14px}.chs .sub{color:var(--sub);max-width:44em;margin:14px 0}.chs .h3{margin:44px 0 12px}.chs .steps{margin-top:12px}.grp{font-weight:700;font-size:15px;margin:26px 0 0;padding-left:12px;border-left:3px solid var(--b)}
+.want{margin:12px 0 0;border-top:1px solid var(--line)}.want div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:4px 24px;padding:13px 0;border-bottom:1px solid var(--line)}.want dt{color:var(--sub)}.want dd{margin:0;color:var(--sub);font-size:14px}.want b{display:block;color:var(--ink);font-size:16px}
+.cmp{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;margin:20px 0}.cmp figure{position:relative;aspect-ratio:3/4;background:#0f0c16;border:1px solid var(--line);overflow:hidden}.cmp img{position:absolute;inset:0;height:100%;object-fit:cover}.cmp figcaption{position:absolute;left:0;bottom:0;padding:2px 10px;font-size:12px;background:#07050ccc}
+.talk{margin:14px 0 0;padding:18px 22px;border-left:2px solid var(--b);background:#120f1c;color:var(--ink);max-width:44em;line-height:1.9}.talk.me{border-color:var(--a)}.dl{margin-top:16px}#make .sub{color:var(--sub);margin-top:12px}
+.qt{overflow-x:auto;margin:14px 0 6px}.qt table{border-collapse:collapse;font-size:14px;min-width:340px}.qt th,.qt td{padding:7px 14px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}.qt th{font-weight:400;color:var(--sub)}.qt tr:first-child th{font-weight:700;color:var(--ink)}
+.use .warn{color:#ff9db0;margin-top:8px}.use>li>img.raw{width:auto;max-width:100%;height:auto;justify-self:start}
+.crop{position:relative;overflow:hidden;border:1px solid var(--line);align-self:start}.crop img{position:absolute;max-width:none;height:auto}
+.steps>.wide{grid-template-columns:64px minmax(0,1fr)}.map{margin:14px 0 0}.map>div{position:relative}.map img{display:block;width:100%;height:auto;border:1px solid var(--line)}.map i{position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:var(--a);color:#fff;font:700 14px/26px sans-serif;text-align:center;box-shadow:0 0 0 2px #fff}
+.map ol{list-style:none;counter-reset:m;margin:16px 0 0;padding:0}.map li{counter-increment:m;padding:5px 0 5px 36px;position:relative;color:var(--sub)}.map li::before{content:counter(m);position:absolute;left:0;top:7px;width:22px;height:22px;border-radius:50%;background:var(--a);color:#fff;font:700 13px/22px sans-serif;text-align:center}.map li b{color:var(--ink);margin-right:12px}
+@media(max-width:760px){.steps>.wide{grid-template-columns:minmax(0,1fr)}.use>li>.crop{grid-column:1/-1}.map i{width:20px;height:20px;font-size:12px;line-height:20px}}
+/* できること：5 段 */
+#home .row{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:20px clamp(20px,4vw,56px);margin:0;padding:clamp(36px,4.5vw,64px) 0;border-top:1px solid var(--line)}
+#home .yui{margin:0;padding-bottom:clamp(36px,4.5vw,64px)}#home .row>.h{margin:0}#home .movie{max-width:none;width:100%}#home .env{grid-template-columns:repeat(2,minmax(0,1fr))}
+.can{border-top:1px solid var(--line);padding:clamp(36px,4.5vw,64px) 0}.can>.h{margin-bottom:28px}
+.cl{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,3vw,40px)}.can section{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:22px;align-items:center}.can section>img{order:-1;aspect-ratio:16/9;object-fit:cover}
+.can h3{font-weight:700;font-size:20px;line-height:1.5}.can p{color:var(--sub);font-size:15px;margin-top:6px}
+.sell{margin-inline:calc(50% - 50vw);padding:clamp(48px,6vw,88px) max(6vw,20px,calc(50vw - 620px));display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(24px,5vw,72px);align-items:center;background:linear-gradient(100deg,#2a1030,#1a1238)}
+.sell h2{font-weight:700;font-size:clamp(24px,3.2vw,42px);line-height:1.4}.sell p:not(.go){color:#d6d1e2;margin-top:12px;max-width:44em}.sell .go{margin-top:28px}.sell img{aspect-ratio:16/9;object-fit:cover}.sell figcaption{color:var(--sub);font-size:13px;margin-top:8px}
+.sell .mark{display:inline-block;margin-left:14px;padding:1px 12px;font-size:13px;line-height:1.8;vertical-align:.5em;color:#fff;background:linear-gradient(100deg,var(--a),var(--b))}
+html{overflow-x:clip}.can p,.sell p{text-wrap:balance;word-break:auto-phrase}@media(max-width:600px){.sell .mark{margin-left:0}}
+#home .sell+.row{border-top:0}#home .row{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:20px clamp(20px,4vw,56px)}
+@media(max-width:1000px){.can section{grid-template-columns:minmax(0,1fr);align-content:start;gap:12px}}
+@media(max-width:800px){#home .row,#home .env,.sell{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.cl{grid-template-columns:minmax(0,1fr)}.can section>img{max-width:290px}}
+/* 言葉で作れる：トップの段と、作ってみるの 5 種類 */
+.word{margin:0 0 clamp(48px,7vw,96px);padding-top:26px;border-top:1px solid var(--line)}
+.word .big{font-weight:200;font-size:clamp(28px,4.2vw,52px);line-height:1.35;margin-bottom:14px}.word>.sub{color:var(--sub);max-width:44em}
+.made{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:center;margin-top:clamp(24px,3vw,40px)}
+.made .who{color:var(--sub);font-size:14px}.made .who b{color:var(--ink)}.made .talk{margin-top:10px}
+.shot{position:relative;aspect-ratio:16/9;background:#0f0c16;border:1px solid var(--line);overflow:hidden;display:grid;place-items:center;color:var(--sub);font-size:14px}
+.shot img{position:absolute;inset:0;height:100%;object-fit:cover}.shot.in1 img{object-fit:contain;background:#26282c}
+.shot figcaption{position:absolute;left:0;bottom:0;padding:3px 12px;font-size:13px;background:#07050ccc;color:var(--ink)}
+.kinds{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;margin-top:28px;padding:1px;background:#4b4459}
+.kinds a{display:flex;align-items:center;justify-content:center;min-height:54px;padding:0 6px;background:#1a1527;color:var(--ink);font-weight:700;text-align:center;text-decoration:none;transition:background .2s}.kinds a:hover{background:#2c2440}
+.kinds a[aria-current]{color:#fff;background:linear-gradient(100deg,var(--a),var(--b))}
+.kt{font-size:18px}.easy{font-weight:700;font-size:clamp(20px,2vw,26px);line-height:1.5}.easy+.ai{margin-top:6px}
+.danger{border:2px solid #ffc400;background:#171203;margin:0 0 40px;padding:0 clamp(18px,3vw,36px) 26px}.danger:before{content:"";display:block;height:18px;margin:0 calc(-1*clamp(18px,3vw,36px)) 24px;background:repeating-linear-gradient(-45deg,#ffc400 0 18px,#111 18px 36px)}
+.dh{color:#ffc400;font-weight:800;font-size:clamp(30px,4vw,52px);line-height:1.25}.dh small{display:block;font-size:clamp(16px,1.6vw,20px);font-weight:700;color:#fff;margin-top:8px}.danger ul{margin:18px 0 0;padding-left:1.3em;list-style:disc;line-height:1.9}.dn{margin-top:16px;color:#ffc400;font-size:14px}
+.danger.s{border-color:#ff4545;background:#190606;margin-top:40px}.danger.s:before{display:none}.danger.s{padding-top:22px}.danger.s .dh{color:#ff6b6b;font-size:24px}.danger.s .dn{color:var(--sub)}
+.sp{margin-top:36px}.sp h3{font-size:20px}.sp h3 i{font:400 14px Consolas,monospace;color:#ffc400;margin-right:12px}.sp>p{color:var(--sub);font-size:14px;margin:4px 0 12px}.sp dl{margin:0;border-top:1px solid #3a3448}.sp dl div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:18px;padding:9px 0;border-bottom:1px solid #26212f;font-size:14px;line-height:1.75}.mer{margin:14px 0 18px;padding-left:1.3em;line-height:2}.sp dt{color:#ffc400}.sp .cn{color:var(--ink);font-size:14px;margin:20px 0 6px}.sp .ca{margin:8px 0 0}.sp .ca+dl{margin-top:22px}.cd{margin:0;padding:14px 16px;background:#0f0c17;border:1px solid #3a3448;overflow-x:auto;font-size:14px;line-height:1.7}[data-kd=adv] .cd code{color:var(--ink);overflow-wrap:normal}.cd i{font-style:normal;color:#9fe8c8}.sp dd{margin:0}[data-kd=adv] code{font-family:Consolas,monospace;font-size:.95em;color:#9fe8c8;overflow-wrap:anywhere}
+.btn.dgr{background:#ffc400;color:#111}@media(max-width:600px){.sp dl div{grid-template-columns:1fr;gap:0}}.made .note{color:var(--sub);font-size:13px;margin-top:10px}.chat{list-style:none;margin:20px 0 0;padding:clamp(18px,2vw,28px);display:grid;gap:22px;background:#212121;border-radius:12px;font-size:15px;line-height:1.75}
+.chat .you{justify-self:end;max-width:88%;display:grid;justify-items:end;gap:8px}.chat .you div,.chat .file{background:#303030;border-radius:22px;padding:10px 20px}.chat .file{border-radius:14px;max-width:none;padding:12px 16px;font-size:14px;line-height:1.55;text-decoration:none}.chat .file:hover{background:#3d3d3d}.chat small{display:block;color:#b4b4b4;font-size:12px}.made .who{color:var(--ink);font-size:16px}.ai{color:var(--sub);font-size:14px}.ex{display:inline-block;margin-top:16px;padding:1px 12px;font-size:13px;border:1px solid #4b4459;color:var(--sub)}
+.kd{margin-top:28px}.adv{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}.adv p{color:var(--sub);max-width:44em}
+.made.one{grid-template-columns:minmax(0,1fr);max-width:760px}
+@media(max-width:760px){.made{grid-template-columns:minmax(0,1fr)}.kinds{grid-template-columns:repeat(3,minmax(0,1fr))}.kinds a{font-size:14px;min-height:50px}}
+.nx{margin-top:44px;text-align:right}.nx a,.more a{color:var(--ink)}.more{margin-top:26px;color:var(--sub)}
+@media(max-width:860px){.man{grid-template-columns:minmax(0,1fr)}.toc{position:static;display:grid;grid-template-columns:1fr 1fr;border:0;gap:0 14px}.toc a{margin:0;padding:9px 0 9px 12px;border-left:0;border-bottom:1px solid var(--line)}.toc a[aria-current]{border-color:var(--a)}.toc .out{margin:0;padding-top:9px}.toc .out::before{display:none}.want div{grid-template-columns:minmax(0,1fr)}.cmp{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.note{margin-top:22px;color:var(--sub);font-size:14px}
+.q{margin:0;font-weight:200;font-size:clamp(19px,2.2vw,28px);line-height:1.8;max-width:30em}
+.bloom{display:flex;overflow-x:auto;margin-top:28px}.bloom img{flex:1 0 190px;width:190px}
+.tabs a[aria-current]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--a)}
+[hidden]{display:none!important}
+footer{border-top:1px solid var(--line);padding-block:30px 26px;color:var(--sub);font-size:14px}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:16px}.foot img{width:92px;opacity:.85}.copy{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}.sns{display:inline-flex;gap:16px}.sns a{display:inline-flex;align-items:center;gap:5px;min-height:28px;color:var(--sub);letter-spacing:0;text-underline-offset:3px}.sns a:hover{color:var(--ink)}
+.terms{margin-top:20px;font-size:13px}
+.copy{margin-top:6px;font-size:12px;letter-spacing:.08em;color:#7d778c}
+
+dialog{border:1px solid #4b4459;border-radius:4px;background:#0f0c16;color:var(--ink);width:min(92vw,520px);padding:34px 24px;text-align:center}
+dialog::backdrop{background:#000c}
+dialog h2{font-weight:200;font-size:30px;margin-bottom:.4em}
+dialog p{color:var(--sub);margin-bottom:22px}
+dialog .get{justify-content:center;margin-top:0}
+dialog form{margin-top:20px}
+dialog form button{min-height:44px;padding:0 20px;border:0;background:none;color:var(--sub);font:inherit;cursor:pointer;text-decoration:underline}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.pk{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 32px;margin:44px 0 20px}.pk .h{margin:0}.pk .sub{margin:4px 0 0}.btn.off{background:#2a2438;color:#b9b0cc;cursor:default}.btn.off:hover{filter:none}
+.stg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 16px}.stg figure{margin:0}.stg figure:nth-child(-n+2){grid-column:span 2}.stg img{display:block;width:100%;height:auto}.stg figcaption{margin-top:8px;font-size:15px}
+@media(max-width:760px){.stg{grid-template-columns:repeat(2,minmax(0,1fr))}.pk .btn{width:100%}}@media(max-width:430px){.tabs{gap:7px}.tabs a{font-size:11px}.bar{gap:7px}}
+[data-sp]>img.ui.raw{max-width:min(100%,620px);height:auto}.rows{margin:12px 0 0;border-top:1px solid var(--line)}.rows details{border-bottom:1px solid var(--line)}.rows summary{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr) 20px;gap:4px 24px;padding:14px 0;cursor:pointer;list-style:none}.rows summary::-webkit-details-marker{display:none}.rows summary::after{content:'＋';color:var(--a);grid-column:3;grid-row:1}.rows [open] summary::after{content:'−'}.rows summary span{color:var(--sub);font-size:15px}.rows dl{margin:0 0 18px;padding:4px 18px;background:#120f1c}.rows dl div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:2px 20px;padding:8px 0;border-bottom:1px solid var(--line)}.rows dl div:last-child{border:0}.rows dt{font-weight:700;font-size:15px}.rows dd{margin:0;color:var(--sub);font-size:14px}
+@media(max-width:760px){.rows summary{grid-template-columns:minmax(0,1fr) 20px}.rows summary span{grid-column:1}.rows summary::after{grid-column:2}.rows dl div{grid-template-columns:minmax(0,1fr)}}
+.stb{scroll-margin-top:84px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:22px 0}.stb button{position:relative;aspect-ratio:16/10;padding:0;border:1px solid var(--line);background:#0f0c16;color:#fff;font:inherit;cursor:pointer;overflow:hidden}
+.stb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.8;transition:opacity .2s}.stb button:hover img,.stb [aria-pressed=true] img{opacity:1}.stb span{position:absolute;left:0;right:0;bottom:0;padding:22px 12px 9px;text-align:left;font-weight:700;font-size:17px;line-height:1.3;background:linear-gradient(transparent,#07050ce6)}
+.stb [aria-pressed=true]{border-color:var(--a);box-shadow:0 0 0 2px var(--a)}.stb button:focus-visible{outline:2px solid #fff;outline-offset:4px}.stb.b button{aspect-ratio:16/8}
+.sth{position:relative;margin:26px 0 0;overflow:hidden}.sth img{display:block;width:100%;height:auto}.sth div{position:absolute;left:0;right:0;bottom:0;padding:70px 28px 22px;background:linear-gradient(transparent,#07050cd9)}.sth b{display:block;font-weight:200;font-size:clamp(28px,4.4vw,50px);line-height:1.25}.sth span{font-size:15px}
+@media(max-width:760px){.stb{grid-template-columns:1fr 1fr}.stb span{font-size:15px}.sth div{position:static;padding:12px 0 0;background:none}.sth span{font-size:13px}}
+/* 追加ステージ：自分で作る への大きな入り口 */
+.own{margin:clamp(56px,8vw,112px) calc(50% - 50vw) calc(-1*clamp(40px,6vw,84px));padding:clamp(56px,7vw,104px) max(6vw,20px,calc(50vw - 620px));display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:clamp(28px,4vw,60px);align-items:center;background:linear-gradient(100deg,#2a1030,#1a1238)}
+.own h2{font-weight:700;font-size:clamp(34px,4.6vw,60px);line-height:1.25}.own p{color:#d6d1e2;margin-top:18px;text-wrap:balance;word-break:auto-phrase}.own .btn{min-height:60px;padding:0 44px;font-size:18px;margin-top:30px;color:#fff}.own figure{margin:0}.own img{border:1px solid #ffffff26}.own figcaption{color:var(--sub);font-size:13px;margin-top:8px}
+.kinds{grid-template-columns:repeat(7,minmax(0,1fr))}.need{margin-top:20px}.duo{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px}.duo figure{margin:0}.duo figcaption{color:var(--sub);font-size:14px;margin-top:8px}
+@media(max-width:860px){.own{grid-template-columns:minmax(0,1fr)}.own figure{order:-1}}@media(max-width:760px){.kinds{grid-template-columns:repeat(3,minmax(0,1fr))}.kinds a:last-child{grid-column:1/-1}.own .btn{width:100%}}@media(max-width:560px){.duo{grid-template-columns:minmax(0,1fr)}}
+.ver{margin:8px 0 0;font-size:14px;letter-spacing:.08em;color:var(--sub)}
+.yui .yimg{border:0;box-shadow:none;background:none;border-radius:0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 92%,transparent),linear-gradient(transparent,#000 14%,#000 78%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 9%,#000 92%,transparent),linear-gradient(transparent,#000 14%,#000 78%,transparent);mask-composite:intersect}
+</style>
+<style>
+:is(#use,#show) :is(.cmp img,img.ui,.map img){cursor:zoom-in}
+#show section>:not(.sth){max-width:1000px}
+#show .sth img{aspect-ratio:2.1;object-fit:cover;object-position:50% 30%}
+#show .sth h2 span{font:inherit}
+#show .sth .hl2{margin-top:4px;font-size:clamp(14px,1.45vw,18px);line-height:1.6;text-shadow:0 0 6px #07050ccc,0 0 28px #07050c}
+@media(min-width:761px){#show .sth[data-an] .hl:last-child{margin-bottom:calc(clamp(14px,1.45vw,18px)*1.6 + 4px)}#show .sth[data-an][data-an] div{padding-bottom:clamp(16px,2.8vw,36px)}}
+.seq{position:absolute;z-index:1;top:0;left:0;right:0;aspect-ratio:2.1;margin:0;padding:0;list-style:none;color:#fff;pointer-events:none;background:linear-gradient(#07050ce6 8%,#07050c99 16%,transparent 27%)}
+.seq li{position:absolute;left:3.8%;width:25%;top:3.6%;display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;column-gap:clamp(6px,1vw,12px);line-height:1.3;white-space:nowrap}
+.seq li:nth-child(2){left:28.8%;width:25%}.seq li:nth-child(3){left:53.8%;width:25%}.seq li:nth-child(4){left:78.8%;width:25%}
+.seq b{grid-row:1/3;font-weight:200;font-size:clamp(34px,4.6vw,58px);line-height:1}.seq em{font-style:normal;font-weight:700;font-size:clamp(11px,1.35vw,17px)}
+.seq small{font-size:clamp(12px,1.2vw,15px)}.seq i{display:inline-block;margin-right:6px;padding:0 9px;border:1px solid #fffa;border-radius:4px;background:#07050c99;font-style:normal}
+.seq li+li::before{content:"";position:absolute;left:0;top:50%;transform:translate(-50%,-50%);width:clamp(40px,5.9vw,74px);aspect-ratio:72/28;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 28'%3E%3Cdefs%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='2' y1='0' x2='70' y2='0'%3E%3Cstop stop-color='%238b5cf6' stop-opacity='.2'/%3E%3Cstop offset='.5' stop-color='%23b04df0'/%3E%3Cstop offset='1' stop-color='%23ff4fa3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 11H46V1L72 14L46 27V17H0Z' fill='url(%23g)'/%3E%3C/svg%3E") center/contain no-repeat;filter:drop-shadow(0 0 5px #07050c)}
+.seq u,.seq s{text-decoration:none}.seq u{font-weight:200;letter-spacing:.06em;line-height:1.2}
+@media(min-width:761px){.seq li:nth-child(n){column-gap:clamp(9px,1.7vw,22px);row-gap:3px}.seq li:nth-child(4){left:78.2%}.seq li+li:nth-child(n)::before{width:clamp(34px,4.5vw,56px)}.seq li:nth-child(4)::before{left:2.4%}}
+.seq u{grid-row:1/3;display:flex;align-items:flex-start;line-height:1;letter-spacing:0}.seq s{margin:.3em 0 0 .1em;font-size:clamp(13px,1.5vw,19px);font-weight:400;line-height:1}
+#show .seq u b{display:block;margin:0;font-size:clamp(34px,4.6vw,58px);line-height:1}#show .seq u .f{font-size:clamp(20px,2.7vw,34px);line-height:clamp(34px,4.6vw,58px)}
+@media(min-width:761px) and (max-width:1000px){.seq li:last-child small{display:none}.seq li:last-child em{grid-row:1/3}}
+@media(max-width:760px){.seq u{grid-row:1;grid-column:1/3;justify-self:center}.seq li:nth-child(n){top:1.5%}#show .seq u b{font-size:22px}#show .seq u .f{font-size:18px;line-height:22px}.seq s{margin:2px 0 0 1px;font-size:11px}.seq small{grid-column:1/3;justify-self:center}.seq li:last-child small{display:block!important;visibility:hidden}}
+.seq cite{display:block;font-style:normal;font-weight:400;font-size:clamp(9px,1.05vw,13px);letter-spacing:.1em;line-height:1}
+.seq s{margin-top:.2em}.seq s cite{margin-top:clamp(5px,.95vw,12px)}.seq li:last-child u{flex-direction:column}#show .seq u .f{line-height:1.12}.seq li:last-child cite{margin:clamp(2px,.3vw,4px) 0 0 .15em}
+@media(min-width:761px){.seq li:nth-child(n){column-gap:clamp(8px,1.5vw,19px)}}
+@media(max-width:760px){.seq cite{font-size:9px;letter-spacing:.04em}.seq s cite{margin-top:1px}#show .seq u .f{line-height:20px}.seq li:last-child u{align-items:center;height:22px}.seq li:last-child cite{margin:1px 0 0}}
+@media(min-width:761px){}
+@media(max-width:760px){.seq li{top:4%;column-gap:5px}.seq b{font-size:20px;grid-row:1}.seq em,.seq li:last-child small{display:none}.seq small{font-size:11px}.seq i{padding:0 3px;margin-right:2px}.seq li+li::before{width:22px}}
+@media(min-width:761px){#show .sth[data-an] div{top:0;display:flex;flex-direction:column;justify-content:flex-end;padding-top:0;background:linear-gradient(80deg,#07050cd9,#07050c66 30%,transparent 48%)}
+#show .sth h2,#show .sth .hl{text-shadow:0 0 6px #07050ccc,0 0 28px #07050c}#show .sth[data-an] h2{font-size:clamp(40px,7vw,88px)}#show .sth[data-an] div{padding-bottom:clamp(20px,3.6vw,48px);background:linear-gradient(20deg,#07050cd9,#07050c80 28%,transparent 50%)}#show .sth[data-an="dro"] img{object-position:50% 100%}#show .sth[data-an] h2{white-space:nowrap}}#show .stb:not(.b) button{aspect-ratio:16/8}
+#show .sth div{padding:140px clamp(24px,4vw,56px) clamp(28px,7.4vw,96px);background:linear-gradient(transparent,#07050cb3 45%,#07050cf2)}
+#show .sth h2{font-weight:200;font-size:clamp(40px,9vw,118px);line-height:1.1;letter-spacing:.06em;margin:0 0 .16em -.04em;text-shadow:0 0 40px #07050c99}
+#show .sth .hl{font-weight:700;font-size:clamp(17px,1.9vw,24px);line-height:1.6}#show .sth p{margin:0;word-break:auto-phrase}
+@media(max-width:760px){#show .sth div{padding:14px 0 0;background:none}}#show .chs>.sub{max-width:none}
+
+#big{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:#07050cf5;overflow:auto;text-align:left}
+#big[open]{display:grid}
+#big img{margin:auto;width:auto;height:auto;max-width:100vw;max-height:100dvh;cursor:zoom-in}
+#big.z img{max-width:none;max-height:none;width:var(--w);cursor:zoom-out}
+#big button{position:fixed;right:12px;top:12px;min-height:44px;padding:0 18px;border:1px solid #fff6;border-radius:4px;background:#07050ccc;color:#fff;font:inherit;cursor:pointer}
+@media(max-width:760px){.cmp.big[style*="--n:2"]{grid-template-columns:1fr}}
+</style>
+<style>
+.down{display:grid;grid-template-columns:1fr 1fr;gap:28px 20px;margin:20px 0 32px}.down img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;border:1px solid var(--line)}.down b{display:block;margin:12px 0 4px}.down p{margin:0;color:var(--sub)}.down small{display:block;margin-top:6px;opacity:.7}.down small a{color:inherit}.dset{margin:8px 0 0}.dset dt{margin-top:10px;font-weight:700}.dset dd{margin:2px 0 0;color:var(--sub)}@media(max-width:760px){.down{grid-template-columns:1fr}}
+#show section .grp{margin:24px 0 0;font-weight:700;color:#fff}
+#show section>.b1{margin-top:clamp(20px,2.6vw,32px)}
+#show section>.bnd{max-width:none}.bnd a{color:#fff;text-decoration:none}.bnd img{display:block;width:100%;height:100%;object-fit:cover}
+.b1 h3{font-weight:200;font-size:clamp(22px,2.4vw,31px);line-height:1.4;margin:0 0 12px}
+.b1 div{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.b1 a{position:relative;display:block;aspect-ratio:16/5.4;overflow:hidden;border:1px solid #fff3}
+.b1 a::after{content:'';position:absolute;inset:0;background:linear-gradient(transparent 25%,#07050cf0 88%)}
+.b1 img{transition:transform .5s}.b1 a:hover img{transform:scale(1.05)}.b1 a:hover{border-color:var(--a)}
+.b1 i{position:absolute;z-index:1;top:12px;right:12px;display:flex;gap:6px;font-style:normal}.b1 i u{padding:3px 10px;border:1px solid #fff6;border-radius:4px;background:#07050cd9;color:#fff;font-size:13px;font-weight:700;line-height:1.5;text-decoration:none}
+.b1 span{position:absolute;z-index:1;left:20px;right:20px;bottom:12px;font-size:15px;line-height:1.6;color:#e6e2ef}
+.b1 b{display:block;color:#fff;font-size:clamp(19px,2vw,25px);line-height:1.45}.b1 b::after{content:' →';color:var(--a)}
+@media(max-width:760px){.b1 div{grid-template-columns:minmax(0,1fr);gap:12px}.b1 a{aspect-ratio:16/7.4}.b1 span{left:14px;right:14px;bottom:10px;font-size:14px}.b1 i{top:8px;right:8px}}
+</style>
+<style>
+/* 作る物を選ぶ：縦長の絵を並べて、選んだ物が広がる */
+.kx{margin:28px 0 0}.kx a{position:relative;display:block;overflow:hidden;color:#fff;text-decoration:none;border:1px solid #ffffff2e}
+.kx img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 12%;transition:transform .5s}.kx a[href$=stage] img{object-position:50% 60%}
+.kx a:hover img{transform:scale(1.05)}.kx a:hover{border-color:var(--a)}.kx a[aria-current]{border-color:var(--a);box-shadow:0 0 0 2px var(--a)}
+.kx>div{display:flex;gap:6px;height:clamp(300px,30vw,400px)}.kx>div a{flex:1;min-width:0;transition:flex .4s,border-color .2s}.kx>div a[aria-current]{flex:2.4}
+.kx span{position:absolute;left:0;right:0;bottom:0;padding:44px 12px 14px;background:linear-gradient(transparent,#07050ce6 70%)}.kx span b{display:block;font-size:18px;white-space:nowrap}
+.kx i{font-style:normal;font-size:14px}.kx span i{display:none;color:#dcd6ea;white-space:nowrap}.kx a[aria-current] span i{display:block}
+.kx .adv{display:flex;gap:14px 24px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px;padding:26px 28px;border-color:var(--a);background:#e8388a1a}.kx .adv .tx{position:static;padding:0;background:none}.kx .adv .tx b{font-size:22px}.kx .adv .tx i{display:block;margin-top:4px;white-space:normal;font-size:15px}.kx .adv u{padding:10px 22px;background:var(--a);color:#fff;font-weight:700;text-decoration:none;white-space:nowrap}.kx .adv i{color:var(--sub)}
+@media(max-width:760px){.kx>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:auto}.kx>div a{height:170px}.kx span{padding:30px 8px 8px}.kx span b{font-size:14px}.kx a[aria-current] span i{display:none}}
+</style>
+<style>
+/* 教えて有識者 */
+#ask .lead2{margin:22px 0 0;font-size:16px;line-height:1.9}#ask .ask{margin:22px 0 0;font-size:16px;font-weight:400;line-height:1.9}
+.maybe{margin:30px 0 0;color:var(--sub);font-size:18px}.askc{display:grid;gap:16px;margin-top:14px}.askc .want{margin:10px 0 0;font-size:18px;line-height:1.8}.askc article{padding:26px 28px 28px;border:1px solid #ffffff2e;background:#ffffff08}
+.askc h2{font-size:24px;line-height:1.4;margin:0}.askc h2 i{font-style:normal;color:var(--a);margin-right:14px}
+.askc dl{margin:18px 0 0}.askc dl div{display:grid;grid-template-columns:9em minmax(0,1fr);gap:4px 20px;align-items:baseline;padding:12px 0;border-top:1px solid #ffffff1f}.askc dt{font-size:14px;color:var(--sub)}.askc dd{margin:0;line-height:1.85}.askc .ng dt{color:var(--a);font-weight:700}
+.asku{display:flex;align-items:center;justify-content:space-between;gap:18px 30px;flex-wrap:wrap;margin-top:20px;padding:24px 28px;border:1px solid #ffffff2e}.asku h2{font-size:20px;margin:0}.asku p{margin:6px 0 0;color:var(--sub)}
+@media(max-width:760px){.askc dl div{grid-template-columns:minmax(0,1fr)}.askc article,.asku{padding:20px 18px}}
+</style>
+<style>
+/* 教えて有識者：作例の絵と考察 */
+.askc .two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px 30px;margin-top:18px}.askc figure{margin:0}.askc figure img{display:block;width:100%;height:auto}
+.askc .ph{display:grid;place-items:center;align-content:center;aspect-ratio:1759/838;border:1px dashed #ffffff40;color:var(--sub);text-align:center;line-height:1.8}.askc figcaption{margin-top:8px;font-size:14px;color:var(--sub)}
+.askc .txt{margin-top:14px;max-width:62em}.askc .rei{display:inline-block;margin-left:16px;font-size:14px;font-weight:400;color:var(--sub)}.askc .txt p{margin:0 0 10px;line-height:1.9}.askc .txt .ko{color:var(--a);font-weight:700;font-size:14px;margin-bottom:6px}
+@media(max-width:760px){.askc .two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<style>
+.askx{display:flex;align-items:center;justify-content:center;gap:16px;margin:36px 0 0;font-size:17px}.askx a{display:grid;place-items:center;flex:none;width:48px;height:48px;border:1px solid #ffffff59;border-radius:50%;background:#000;color:#fff}.askx a:hover{border-color:var(--a);color:var(--a)}
+/* トップ（燃え尽きるミク）：絵 → 題字 → ミクの切り抜き → 火の粉 の順に重ねる。絵と切り抜きは同じ .mz なので、必ずぴったり重なる */
+.moe{position:relative;height:calc(100svh - 60px);min-height:560px;overflow:hidden;background:#07050c}
+.mz{position:absolute;left:0;top:-3%;width:max(125%,calc((100svh - 60px)*1.9),1064px);aspect-ratio:16/9;transform-origin:30% 40%;animation:mz 24s ease-in-out infinite alternate}@keyframes mz{to{transform:scale(1.05)}}.mz img{display:block;width:100%;height:100%}
+.moe .credit{color:#e6e2ee;opacity:.9;text-shadow:0 0 6px #000,0 0 6px #000}.mf{pointer-events:none}.ms{position:absolute;inset:0;background:linear-gradient(#07050c00 55%,#07050cd0 90%,#07050c 100%),linear-gradient(90deg,#07050c99 0,#07050c00 48%)}
+.fd{position:absolute;left:65.4%;bottom:75.3%;color:#fff}.f2{left:52.7%;bottom:84.7%}.fd small{display:block;font-size:10px;line-height:1.5;letter-spacing:.2em;color:#c9cde0}.fd b{display:block;font-size:17px;line-height:1.5;font-weight:300;letter-spacing:.1em;white-space:nowrap}
+.fl{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#ffffffb0;stroke-width:1}.fl circle{fill:#fff;stroke:none}@media(max-aspect-ratio:1/1){.mz.mf img{visibility:hidden}.mtl{display:flex;flex-direction:column}.mtl h1{order:-1}.mtl .tag{margin:16px 0 0;font-size:12px;letter-spacing:.1em}}@media(min-aspect-ratio:1/1){.mz{left:min(0px,100vw - 1.2426*(100svh - 60px) - 140px)}}@media(max-aspect-ratio:3/5){.fl{display:none}.fd{left:min(65.4%,50vw - 118px + 64svh)}.f2{left:52.7%}}
+#moec{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.mtl{position:absolute;left:0;right:0;bottom:clamp(36px,9vh,96px)}.mtl h1{width:min(40.5vw,80vh)}.mtl h1 img{display:block;width:100%;filter:drop-shadow(0 0 28px #0b1020)}.mtl .lead{margin-top:clamp(14px,2.6vh,26px);font-weight:400;text-shadow:0 0 14px #07050c}.mtl .lead span{display:inline-block}.mtl .get{display:flex;flex-wrap:wrap;align-items:center;gap:14px 26px;margin-top:20px}.m3{color:#d9d4e4;text-shadow:0 0 10px #07050c}.m3 b{color:#ff9a63;font-size:1.35em}
+@media(max-aspect-ratio:1/1){.mz{width:auto;height:74%;top:0;left:50%;margin-left:-64svh;-webkit-mask:linear-gradient(#000 78%,#0000);mask:linear-gradient(#000 78%,#0000)}.ms{background:linear-gradient(#07050c00 45%,#07050ce0 72%)}.mtl h1{width:min(70vw,440px)}.mtl{bottom:52px}}
+@media(prefers-reduced-motion:reduce){.mz{animation:none}}
+/* 上級者向けの目次と、作ってみた記録（120） */
+.an{display:flex;flex-wrap:wrap;gap:8px 10px;margin:18px 0 0}.an a{padding:8px 16px;border:1px solid #ffffff3d;color:var(--ink);text-decoration:none;font-size:14px}.an a:hover{border-color:var(--a)}[id^=adv-]{scroll-margin-top:120px}
+.log{margin-top:26px;padding:22px 24px 24px;border:1px solid #ffffff2e}.log h3{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0;font-size:22px}.log h3 i{font-style:normal;font-size:13px;font-weight:400;color:var(--sub)}.log h3 em{font-style:normal;font-size:13px;padding:3px 12px;border:1px solid #ffc400;color:#ffc400}.log h3 .ok{border-color:#9fe8c8;color:#9fe8c8}
+.lq,.ln{margin:12px 0 0;line-height:1.9;max-width:none}.lq b,.ln b{display:block;font-size:13px;color:var(--sub);font-weight:400}.lg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}.lg img{display:block;width:100%;height:auto}
+.lm{display:block;width:100%;height:auto;margin-top:16px;background:#000}.lm+.lg{margin-top:8px}
+.lt{overflow-x:auto;margin-top:16px}.lt table{border-collapse:collapse;width:100%;font-size:15px}.lt th,.lt td{padding:10px 14px;border-top:1px solid #ffffff2e;text-align:left;vertical-align:top;font-weight:400}.lt tr:first-child th{border-top:0;color:var(--sub);font-size:13px}.lt th:first-child{white-space:nowrap}
+@media(max-width:600px){.log{padding:16px}.lg{grid-template-columns:1fr}.lt th,.lt td{padding:8px}}
+/* 上級者向けの表 */
+.lvh{margin:26px 0 0;font-size:clamp(26px,4.2vw,44px);line-height:1.35;font-weight:800}.lvh em{font-style:normal;color:var(--a)}
+.lv{margin:22px 0 26px;border:1px solid #ffffff2e}.lh,.lr{display:grid;grid-template-columns:150px 1fr 1.7fr}.lh span{padding:12px 20px;font-size:14px;color:var(--sub)}.lh span:last-child{background:#e8388a26;color:#fff;font-weight:700}.lr{border-top:1px solid #ffffff2e}.lr h3{margin:0;padding:20px;font-size:18px}.lr .l0{margin:0;padding:20px;color:var(--sub)}.lr .l1{padding:20px;background:#e8388a1a}.lr b{display:none}.lr ul{margin:0;padding:0 0 0 1.1em;font-size:18px;font-weight:700;line-height:1.85}.lr .l1 p{margin:10px 0 0;font-size:14px;color:var(--sub)}
+@media(max-width:760px){.lh{display:none}.lr{grid-template-columns:1fr}.lr:first-of-type{border-top:0}.lr h3{padding:16px 16px 0}.lr .l0,.lr .l1{padding:12px 16px 16px}.lr b{display:block;margin-bottom:4px;font-size:13px;color:var(--sub)}.lr .l1 b{color:var(--a)}}
+#home{scroll-margin-top:300px}
+/* 上のタブ：狭い時も 7 つ全部見せる */
+
+@media(min-aspect-ratio:1/1) and (max-aspect-ratio:6/5){.mtl h1{width:32vw}}
+
+.need1{margin-top:18px;padding:14px 18px;border:1px solid var(--a);font-weight:700;line-height:1.8}
+/* 動作確認済みの AI */
+.aih{margin:6px 0 0;font-size:14px;color:var(--sub)}.ais{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}.ais span{padding:6px 14px;border:1px solid #ffffff3d;font-weight:700}.ais .ok{border-color:var(--a)}.ais em{margin-left:8px;font-style:normal;font-size:12px;color:var(--a)}
+.lang{flex:none;display:inline-flex;align-items:center;font-size:12px;white-space:nowrap}.lang b,.lang a{display:inline-flex;align-items:center;min-height:38px;padding:0 2px}.lang b{font-weight:700;color:var(--ink)}.lang a{color:var(--sub);text-decoration:none}.lang a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}.lang i{font-style:normal;color:var(--sub);opacity:.6;padding:0 3px}@media(max-width:700px){.lang{margin-right:0;font-size:11px}}
+.sell .pics{display:flex;aspect-ratio:4/3;min-width:0}.pics div{position:relative;overflow:hidden;flex:1 1 0;min-width:0;margin-left:-3.5%;clip-path:polygon(22% 0,100% 0,78% 100%,0 100%)}.pics .p-fx{flex-grow:1.4;margin-left:0;clip-path:polygon(0 0,100% 0,78% 100%,0 100%)}.pics .p-stage{flex-grow:1.5;clip-path:polygon(15% 0,100% 0,100% 100%,0 100%)}.sell .pics img{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;object-fit:cover}@media(max-width:600px){.sell .pics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;aspect-ratio:auto}.pics div,.pics .p-fx,.pics .p-stage{margin:0;clip-path:none;aspect-ratio:3/4}.pics .p-stage{grid-column:1/-1;aspect-ratio:16/9}.sell .pics .p-stage img{object-position:50% 50%!important}}
+
+.bar.pad{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-rows:56px auto;align-items:center;height:auto;gap:0;padding-top:0;padding-left:max(6vw,20px,env(safe-area-inset-left,0px),calc(50% - 620px));padding-right:max(6vw,20px,env(safe-area-inset-right,0px),calc(50% - 620px))}.bar .home{display:block;grid-area:1/1;margin:0;line-height:0}.bar .lang{grid-area:1/3;margin:0 28px 0 0}.bar .btn.s{grid-area:1/4}.bar .tabs{grid-area:2/1/3/5;display:flex;flex-wrap:wrap;gap:0 24px;overflow:visible}.bar .tabs a{height:40px;font-size:15px}@media(min-width:761px){.moe,.hero{height:calc(100svh - 97px)}html{scroll-padding-top:52px}}@media(max-width:760px){.bar .tabs{gap:0 16px;padding-bottom:4px}.bar .tabs a{height:34px;font-size:13px}html{scroll-padding-top:100px}}@media(max-width:520px){html{scroll-padding-top:170px}}@media(max-width:359px){.bar .lang{margin-right:16px}.bar .btn.s{padding:0 7px}}
+.can section.jump{position:relative}.can h3 a{color:inherit;text-decoration:none}.can h3 a::after{content:'';position:absolute;inset:0}
+</style>
+<meta property="og:url" content="https://yuifx-world.github.io/"><meta property="og:image" content="https://yuifx-world.github.io/og.jpg">
+</head><body>
+
+
+
+<div class="bar pad"><a class="home" href="#home" aria-label="YuiFX のホーム"><img src="img/logo.png" alt=""></a>
+<nav class="tabs" id="tabs" aria-label="ページの切りかえ"><a href="#home">トップ</a><a href="#install">導入方法</a><a href="#use">操作方法</a><a href="#show">ライブ・ショーを作る</a><a href="#stage">追加パック</a><a href="#make">自分で作る</a><a href="#ask">教えて有識者</a><a href="#terms">利用規約</a></nav>
+<span class="lang"><b aria-current="true">日本語</b><i aria-hidden="true">｜</i><a href="en.html" lang="en" hreflang="en">English</a></span>
+<button class="btn s" data-dl>ダウンロード</button></div>
+
+<dialog id="dlbox" aria-labelledby="dlh"><h2 id="dlh">ダウンロード</h2>
+<p>GitHub のページから、zip をダウンロードします。</p>
+<p class="ver">YuiFX World Engine　バージョン 1.0</p><div class="get"><a class="btn" href="https://github.com/yuifx-world/YuiFX/releases/tag/v1.0">GitHub</a></div>
+<form method="dialog"><button>閉じる</button></form></dialog>
+
+<main>
+<div data-tab="home" id="home">
+<header class="moe" id="moe"><div class="mz"><img src="top/moe_L.webp" srcset="top/moe_S.webp 1600w,top/moe_L.webp 3200w" sizes="(max-aspect-ratio:1/1) 130svh,125vw" width="3200" height="1800" alt="夜の雲海で、燃え尽きていくミク"></div><i class="ms"></i>
+<div class="mtl pad"><p class="tag">MikuMikuDance 9.32（64 ビット）</p><h1><img src="img/logo.png" alt="YuiFX World Engine"></h1><p class="ver">バージョン 1.0</p><p class="lead"><span>MMD の中で動く、</span><span>空間エフェクトエンジン。</span></p><div class="get"><button class="btn" data-dl>ダウンロード</button><p class="m3">この 1 枚は、<b>約 5 分</b>で作りました。</p></div></div>
+<div class="mz mf"><img src="top/moe_mae_L.webp" srcset="top/moe_mae_S.webp 1600w,top/moe_mae_L.webp 3200w" sizes="(max-aspect-ratio:1/1) 130svh,125vw" width="3200" height="1800" alt=""><svg class="fl" viewBox="0 0 1600 900" aria-hidden="true"><path d="M1012 282 1046 228H1150"/><circle cx="1012" cy="282" r="3"/><path d="M808 197 842 143H946"/><circle cx="808" cy="197" r="3"/></svg>
+<div class="fd f2"><small>シェーダー</small><b>Real Shader</b></div>
+<div class="fd"><small>エフェクト</small><b>燃え尽きる</b></div></div><canvas id="moec" aria-hidden="true"></canvas><p class="credit" id="credit"></p></header>
+
+<section class="list pad"><div class="in">
+<div class="yui"><div class="yt"><p class="tag">Yui</p><h2 class="h">光も、影も、空気も、ひとつに。</h2><p class="sub">光、影、闇、空気、空。<br>空間をつくる五つの計算を、ひとつに結ぶ。<br>それが Yui です。</p><p class="sub">そこに、時刻で変わる光と、<br>天候を加えることで、<br>自然な空間を演出する試みです。</p></div>
+<figure class="yimg" style="aspect-ratio:1670/893"><img src="img/p40_yui.webp" width="1670" height="893" alt="花火とライトが、夜の町と水辺を照らしている。左は Yui のタイムライン"></figure></div>
+<div class="sec mv row"><h2 class="h">紹介動画</h2><div class="movie"><iframe src="https://www.youtube-nocookie.com/embed/h9jVmxJASWU?rel=0" title="YuiFX の紹介動画" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div></div>
+<div class="can"><h2 class="h">できること</h2><div class="cl">
+<section><div><h3>エフェクト</h3><p>200 種類以上のエフェクトを、選んで置けます。</p></div><img src="img/p33_fx.webp" alt="星の光の中で踊るミク" loading="lazy"></section>
+<section><div><h3>エフェクトステージ</h3><p>タイムライン上で、かんたんにギミックを操作できます。</p><p><a href="#stage">追加パックを見る →</a></p></div><img src="set/live.jpg" alt="" loading="lazy"></section>
+<section><div><h3>天候と時刻</h3><p>時刻と天候を選ぶだけで、光と影も変えられます。<br>※ 天候は、お試し版です。</p></div><img src="sky/eye.jpg" alt="" loading="lazy"></section>
+<section><div><h3>シェーダー</h3><p>アニメ調とリアル調を、モデルに合わせて選べます。</p></div><img src="img/cn_sha.webp" alt="シェーダーを付けたミク" loading="lazy"></section>
+</div></div>
+<section class="sell"><div><h2>ほしいものは、言葉で作れる。<span class="mark">自作</span></h2><p>エフェクトも、服の見た目も、シェーダーも、ステージも、<br>作りたいもののイメージを AI に伝えるだけで、<br>プログラムが書けなくても、自分好みに自作できます。</p><p>あなただけのエフェクトだから、商用で使えるかの確認もいりません。</p><p>YuiFX の設計図を AI に渡して、作ってもらったデータを取り込めば、<br>MMD であなただけの世界が広がります。</p><p class="go"><a class="btn" href="#make">作ってみる</a></p></div><figure class="pics"><div class="p-fx"><img src="img/kd4_fx.webp" alt="金色の雷をまとうミク" style="object-position:35% 40%" loading="lazy"></div><div class="p-hen"><img src="img/kd5_hen.webp" alt="変身した服のミク" style="object-position:50% 25%" loading="lazy"></div><div class="p-sha"><img src="img/cn_sha.webp" alt="シェーダーで塗り方を変えたミク" style="object-position:45% 30%" loading="lazy"></div><div class="p-kie"><img src="img/kd4_hen.webp" alt="緑の衣装に変身したミク" style="object-position:40% 30%" loading="lazy"></div><div class="p-stage"><img src="img/st_heart.webp" alt="ハートが浮かぶステージ" style="object-position:50% 50%" loading="lazy"></div></figure></section>
+<div class="sec row"><h2 class="h">動作環境</h2><div>
+<dl class="env"><div><dt>OS（推奨）</dt><dd>Windows 10 / 11</dd></div><div><dt>MMD</dt><dd>MikuMikuDance 9.32（64 ビット版）</dd></div><div><dt>MME</dt><dd>MikuMikuEffect（64 ビット版）</dd></div><div><dt>GPU</dt><dd>グラフィックボードのある PC</dd></div></dl>
+<p class="go"><a class="btn g" href="#install">導入方法</a></p></div></div>
+</div></section>
+</div>
+
+<section class="page pad" data-tab="install" id="install"><div class="in">
+<p class="tag">はじめに</p><h1 class="pt">導入方法</h1>
+<dl class="env"><div><dt>OS（推奨）</dt><dd>Windows 10 / 11</dd></div><div><dt>MMD</dt><dd>MikuMikuDance 9.32（64 ビット版）</dd></div><div><dt>MME</dt><dd>MikuMikuEffect（64 ビット版）</dd></div><div><dt>GPU</dt><dd>グラフィックボードのある PC</dd></div></dl>
+<ol class="steps use">
+<li><div><h3>MMD を確かめる</h3><p>使えるのは、MikuMikuDance 9.32 の 64 ビット版だけです。ほかの版を選んだ時は、何も変えずに止まります。</p><p>MMD のフォルダは、デスクトップや D ドライブなど、浅い場所に置いてください（例：D:\MMD）。</p><p class="warn">※ 「Program Files」の中では使えません。</p></div></li>
+<li><div><h3>MME を入れておく</h3><p>このエンジンは、MME がないと使えません。右上に［MMEffect］が出ていない時は、MME（64 ビット版）をダウンロードしてください。</p><p>MME が入っているとは、MMEffect.dll・MMHack.dll・d3d9.dll の 3 つが、MikuMikuDance.exe と同じフォルダか、plugin\mme にある状態のことです。</p></div></li>
+<li><div><h3>YuiFX をダウンロードする</h3><p>右上の［ダウンロード］を押して、［GitHub］から zip をダウンロードします。</p></div></li>
+<li><div><h3>ZIP を全部展開する</h3><p>ZIP を右クリックして、［すべて展開］を選びます。展開する場所は、デスクトップなど、どこでも大丈夫です。</p><p class="warn">※ ZIP を開いただけの状態では、入れられません。必ず展開してください。</p></div></li>
+<li><div><h3>MMD を閉じる</h3><p>開いている時は、保存してから閉じてください。</p></div></li>
+<li><div><h3>YuiFX_Install.bat をダブルクリックする</h3><p>展開したフォルダの中にあります。黒い画面が開くので、閉じずにそのまま待ってください。</p><p>Windows の青い画面で止められた時は、［詳細情報］を押して、［実行］を押します。</p></div></li>
+<li><div><h3>MMD のフォルダを選ぶ</h3><p>フォルダを選ぶ画面が出ます。MikuMikuDance.exe が入っているフォルダを 1 回押して、右下の［フォルダーの選択］を押します。</p><p>この画面には、フォルダだけが出ます。MikuMikuDance.exe が見えなくても、まちがいではありません。</p><p>違うフォルダを選んだ時は、選ぶ画面がもう一度出ます。</p></div><img class="ui raw" src="img/in_1.png" width="488" height="130" alt="フォルダを選ぶ画面。MikuMikuDance_v932x64 と YuiFX のフォルダが並んでいる" loading="lazy"></li>
+<li><div><h3>「できました」と出るまで待つ</h3><p>あとは自動で入ります。すぐ終わる PC もあれば、数分かかる PC もあります。</p><p>「できました」と出たら終わりです。いちばん下に英語の文が出るので、何かキーを押すと、画面が閉じます。</p></div><img class="ui raw" src="img/in_2.png" width="720" height="60" alt="黒い画面に「できました。MMD を開いて、上のメニューの［YuiFX］→［YuiFX を開く…］を押してください。」と出た所" loading="lazy"></li>
+<li><div><h3>MMD を開く</h3><p>いつもどおりに開きます。右上のはしに［YuiFX］が増えていれば、入っています。</p></div><img class="ui raw" src="img/p33_menu.webp" width="690" height="117" alt="MMD の右上のはし。赤い枠の所が［YuiFX］。［YuiFX］と［MMEffect］が並んでいる" loading="lazy"></li>
+<li><div><h3>［YuiFX を開く…］を押す</h3><p><b>1</b>　右上の［YuiFX］を押します。すぐ下にメニューが出るので、［YuiFX を開く…］を押します。</p><p><b>2</b>　MMD の左側が、Yui の画面に変わります。</p></div><img class="ui" src="img/p33_open.webp" width="1670" height="926" alt="1 は右上の［YuiFX］。2 は、左側に出た Yui の画面" loading="lazy"></li>
+<li><div><h3>画質を選ぶ</h3><p>迷ったら［標準］を選んでください。PC が重い時は［軽量］です。後から変えられます。</p><div class="qt"><table><tr><th></th><th>HQ</th><th>標準</th><th>軽量</th></tr><tr><th>シャドウ（近く）</th><td>高精細</td><td>標準</td><td>標準</td></tr><tr><th>ライティング</th><td>フル</td><td>フル</td><td>1/2 解像度</td></tr><tr><th>照明のシャドウ</th><td>あり</td><td>あり</td><td>なし</td></tr><tr><th>GPU 負荷</th><td>約 1.0倍</td><td>1.0倍</td><td>約 0.6倍</td></tr></table></div><p class="sub">目安です（ライブの場面・GeForce RTX 5070 で測定）。くわしい表は、「画質をえらんで始める」の横の［?］で見られます。</p><p>押すと、数秒で右の画面に空が出ます。</p></div><img class="ui raw" src="img/in_q.png" width="445" height="270" alt="HQ・標準・軽量の 3 つのボタン" loading="lazy"></li>
+<li><div><h3>空が出たら、準備は終わり</h3><p>左にタイムライン、右に空が出ます。これで使えます。</p><p class="go"><a class="btn" href="#use">操作方法へ</a> <a class="btn" href="#show">ライブ・ショーを作る</a></p></div><img class="ui" src="img/in_5.png" width="1670" height="926" alt="右に青い空と雲、左に Effects・Time/Sky・Camera・Shader・Yui のタブが出た所" loading="lazy"></li>
+</ol>
+<h2 class="h mt">動かない？と思ったら</h2>
+<div class="faq">
+<details><summary>英語が 1 行だけ出て、すぐ終わった</summary><p>ZIP を展開していないと、こうなります。ZIP を右クリックして［すべて展開］を選び、展開したフォルダの中の YuiFX_Install.bat をダブルクリックしてください。</p></details>
+<details><summary>フォルダを選ぶ画面を、閉じてしまった</summary><p>何も変えずに終わっています。もう一度 YuiFX_Install.bat をダブルクリックしてください。</p></details>
+<details><summary>MMD のフォルダが、どこにあるか分からない</summary><p>いつも使っている MMD のショートカットを右クリックして、［ファイルの場所を開く］を選ぶと、そのフォルダが開きます。</p></details>
+<details><summary>「MME が見つかりません」と出た</summary><p>MME（64 ビット版）を MMD のフォルダに入れてから、もう一度 YuiFX_Install.bat をダブルクリックします。</p></details>
+<details><summary>「MMD が開いています」と出た</summary><p>pmm を保存して MMD を閉じてから、もう一度ダブルクリックします。</p></details>
+<details><summary>「別の版なので」と出た</summary><p>使えるのは MikuMikuDance 9.32 の 64 ビット版だけです。</p></details>
+<details><summary>「Program Files」や「場所が長すぎます」と出た</summary><p>MMD のフォルダを、デスクトップや D ドライブなど、浅い場所に移します（例：D:\MMD）。</p></details>
+<details><summary>Windows の青い画面で止められた</summary><p>［詳細情報］を押して、［実行］を押します。</p></details>
+<details><summary>［YuiFX］がメニューに出ない</summary><p>MMD を閉じて、もう一度 YuiFX_Install.bat をダブルクリックします。選んだフォルダが、いつも開いている MMD のフォルダかも確かめてください。</p></details>
+<details><summary>d3d9.dll や d3dx9_43.dll の事が出て止まった</summary><p>MMD のフォルダに、ほかのツールの同じ名前のファイルがあります。何も変えずに止まっています。黒い画面に出た説明のとおりに、そのファイルを別の所へ移してから、もう一度 YuiFX_Install.bat をダブルクリックしてください。移すと、それを使っていたツールは動かなくなります。</p></details>
+<details><summary>「WebView2 が入っていない」と出た</summary><p>YuiFX の画面を出すのに使う、マイクロソフトの無料の部品です。出ている画面を押すと、入手先が開きます。</p></details>
+<details><summary>YuiFX を外したい</summary><p>MMD を閉じて、MMD のフォルダの中の YuiFX にある YuiFX_外す.bat をダブルクリックします。作った物と、前に保存した pmm のエフェクトは残ります。また使う時は、YuiFX_Install.bat をもう一度ダブルクリックします。</p></details>
+<details><summary>とても重い</summary><p>グラフィックボードのない PC では、映ってもとても遅くなります。</p></details>
+</div>
+</div></section>
+
+<section class="page pad" data-tab="use" id="use"><div class="in">
+<p class="tag">つかう</p><h1 class="pt">操作方法</h1>
+<div class="man"><nav class="toc" aria-label="操作方法の目次"><a href="#use-first">基本操作（チュートリアル）</a><a href="#use-fx">エフェクト</a><a href="#show">ライブ・ショーを作る →</a><a href="#use-sky">時刻と空</a><a href="#use-cam">カメラ</a><a href="#use-sh">シェーダー</a><a href="#use-hen">変身</a><a href="#use-yui">Yui（環境設定）</a><a href="#use-q">困った時</a><a class="out" href="#make">自分で作る →</a></nav>
+<div class="chs">
+<article data-ch="first"><h2 class="ct">基本操作（チュートリアル）</h2>
+<p class="sub">YuiFX を開く所から、モデルに水をまとわせて保存するまでです。</p><p class="sub">YuiFX を入れたばかりの MMD で、実際に置いた時の画面です。モデルは、YYB 式初音ミクを使っています。</p><ol class="steps use">
+<li><div><h3>YuiFX を開く</h3><p>MMD の画面の<b>右上のはし</b>にある［YuiFX］を押して、［YuiFX を開く…］を選びます。</p></div><img class="ui raw" src="img/p33_open2.webp" width="690" height="117" alt="MMD の右上のはし。赤い枠の所が［YuiFX］" loading="lazy"></li>
+<li><div><h3>左側に Yui が表示される</h3><p>今後、MMD の左側のタイムラインの所に、Yui が表示されるようになります。</p></div><img class="ui" src="img/mz_yui.webp" width="1686" height="934" alt="MMD の左側に Yui の画面が出た所" loading="lazy"></li>
+<li><div><h3>タイムラインを切り替える</h3><p>プレビュー画面（右側）の左上にマウスを乗せると、［MMD］と［Yui］のボタンが出ます。MMD のタイムラインと Yui のタイムラインを、いつでも切り替えられます。</p></div><img class="ui" src="img/p33_tl.webp" width="1036" height="434" alt="赤い枠の所が、右の画面の左上に出た［MMD］［Yui］のボタン。左は MMD のタイムライン" loading="lazy"></li>
+<li><div><h3>画質を選ぶ</h3><p>PC の環境に応じて選択してください。HQ はきれいで重く、軽量は軽く動きます。後から変えられます。</p></div><img class="ui raw" src="img/mz_q.webp" width="445" height="270" alt="HQ・標準・軽量の 3 つのボタン" loading="lazy"></li>
+<li><div><h3>空が表示される</h3><p>画質を選ぶと、プレビュー画面に空が出ます。</p></div><img class="ui" src="img/mz_sky.webp" width="1686" height="934" alt="プレビュー画面に空が出た所" loading="lazy"></li>
+<li><div><h3>Yui の一式が追加される</h3><p>MMD に、YuiShadow.x・YuiSpace.x・YuiGlow.x・YuiDark.x・YuiSky.x が自動で追加されます。重ね順（描画順）などは変更しないでください。</p><p class="warn">※ ひとつでも削除すると、正常に動作しなくなります。</p></div><img class="ui raw" src="img/use_7.png" width="256" height="157" alt="MMD のタイムラインに YuiShadow.x などがならんだ所"></li>
+<li><div><h3>モデル操作では操作しない</h3><p>MMD の「モデル操作」の欄にも、「YuiFX カメラ」「YuiFX 時間/空」などが表示されます。ここでは操作しません。</p></div><img class="ui raw" src="img/use_8b.png" width="207" height="175" alt="モデル操作の一覧に YuiFX カメラ・YuiFX 時間/空・YuiFX 流れる水 1 がならんだ所"></li>
+<li><div><h3>モデルを読み込む</h3><p>いつもの MMD と同じです。モデルのファイル（.pmx）を、MMD の画面にドラッグして入れます。モデルの説明が出たら［OK］を押します。</p></div></li>
+<li><div><h3>エフェクトを選ぶ画面を開く</h3><p>左の画面の右上にある［＋ エフェクトを追加］を押します。</p></div><img class="ui raw" src="img/p33_add.webp" width="699" height="78" alt="赤い枠の所が、タブの右にある［＋ エフェクトを追加］" loading="lazy"></li>
+<li><div><h3>好きなステージを選んで置く</h3><p>左で「ステージ」を押すと、右に一覧が出ます。好きなステージを選んで、右下の［置く］を押します。</p><p>自分で持っているステージを使う時は、モデルと同じように、MMD の画面にドラッグして入れます。</p></div><img class="ui" src="img/mz_pick1b.webp" width="800" height="543" alt="選ぶ画面で「ステージ」を押して、一覧から 1 つ選んだ所" loading="lazy"></li>
+<li><div><h3>ステージが出る</h3><p>選んだステージに変わります。モデルの影も、床に落ちます。</p></div><img class="ui" src="img/mz_stage.webp" width="1168" height="658" alt="置いたステージに、ミクが立っている" loading="lazy"></li>
+<li><div><h3>水のエフェクトを選んで置く</h3><p>もう一度［＋ エフェクトを追加］を押します。左で「自然現象」、その右で「流れる水」、その下に出る「水の舞」を押します。</p><p>右下の「原点に置く」を「付ける」に変えると、付けるモデルの名前が出ます。ちがう時は、押して選び直します。よければ［置く］を押します。</p></div><img class="ui" src="img/mz_pick2b.webp" width="800" height="543" alt="選ぶ画面で、「流れる水」の「水の舞」を選んだ所。下に付けるモデルが出ている" loading="lazy"></li>
+<li><div><h3>水が体のまわりを回る</h3><p>数秒で、体のまわりに水が出ます。左のタイムラインには「水の舞」の行が増えます。</p></div><img class="ui" src="img/mz_water.webp" width="1168" height="658" alt="ミクの体のまわりを、すき通った水が回っている" loading="lazy"></li>
+<li class="wide"><div><h3>画面の見方</h3><p>置いた水の帯を押した所です。</p><figure class="map"><div><img src="img/mz_map2.webp" width="1686" height="934" alt="左にタイムラインと詳細設定、右に水をまとったミクが出ている画面"><i style="left:50%;top:40%">1</i><i style="left:6.3%;top:35.2%">2</i><i style="left:17%;top:35.2%">3</i><i style="left:11.7%;top:46%">4</i><i style="left:12%;top:59%">5</i></div><figcaption><ol><li><b>右の画面</b>水が出ている所です。</li><li><b>名前</b>置いたエフェクトが、ここに並びます。</li><li><b>帯</b>水が出ている時間です。帯のある間だけ出ます。</li><li><b>赤い線</b>今の時間です。</li><li><b>詳細設定</b>帯を押すと、大きさや高さなどを変える所が出ます。</li></ol></figcaption></figure><p class="sub">プレビュー画面の左上には、切り替えのボタンのほかに、次の物も出ます。</p><dl class="want"><div><dt>時刻</dt><dd><b>朝・昼・夕方・夜</b>つまみを動かすと、空と明るさが変わります</dd></div><div><dt>照明 1・照明 2</dt><dd><b>光を足す</b>向きと色を決められます。影は付きません</dd></div><div><dt>いちばん下の青い所</dt><dd><b>動かすモデルを選ぶ</b></dd></div></dl></div></li>
+<li><div><h3>動かして見る</h3><p>左の ▶ を押すと、水が動きます。もう一度押すと止まります。はじめから見たい時は、▶ の右にならぶ数字の「0」を押します。</p></div><img class="ui raw" src="img/mz_play2.webp" width="466" height="176" alt="▶ と、数字の目盛り" loading="lazy"></li>
+<li><div><h3>出る時間を変える</h3><p>帯のまん中をつかんで横に動かすと、出る時間が変わります。帯の右のはしを引くと、長さが変わります。</p><p>はしが見えない時は、▶ の横の［−］を押すと、全体が縮んで見えます。</p></div><img class="ui raw" src="img/mz_bar2.webp" width="466" height="176" alt="［−］を押して、タイムラインを縮めた所" loading="lazy"></li>
+<li><div><h3>水の形を変える</h3><p>帯を押すと、下に「詳細設定」が出ます。「高さ」「体からの遠さ」「太さ」などのつまみを動かします。</p><p>変えすぎた時は［初期値にもどす］を押します。</p></div><img class="ui raw" src="img/mz_set2.webp" width="466" height="230" alt="詳細設定に、透明度・全体の大きさ・高さ・体からの遠さ・太さがならんだ所" loading="lazy"></li>
+<li><div><h3>シェーダーを入れてみよう</h3><p>左の画面の［Shader］を押します。モデルの名前の横にある「シェーダー」で［Idol Glossy（おすすめ）］を選ぶと、髪や服につやが出ます。</p><p>数秒で変わります。下のつまみで、つやの強さなどを変えられます。</p><p>［Effects］を押すと、タイムラインに戻ります。</p></div><img class="ui" src="img/mz_shader.webp" width="1686" height="934" alt="Shader の画面で Idol Glossy を選び、ミクの髪と服につやが出た所" loading="lazy"></li>
+<li><div><h3>いらない時は消す</h3><p>左の名前を右クリックして、［「○○」を消す］を押します。</p></div><img class="ui raw" src="img/mz_del2.webp" width="466" height="100" alt="名前を右クリックして出た［「水の舞」を消す］" loading="lazy"></li>
+<li><div><h3>保存する</h3><p>いつもの MMD と同じです。YuiFX のために、別に保存する物はありません。</p></div></li>
+</ol>
+<p class="sub">ほかのエフェクトも、使い方は同じです。</p>
+<p class="nx"><a href="#use-fx">次：エフェクト →</a></p></article>
+<article data-ch="fx"><h2 class="ct">エフェクト</h2>
+<p class="sub">置くだけでも使えます。ここでは「ときめき」のハートで、出す所・大きさ・時間を変えていきます。</p>
+<h3 class="h3">モデルに付ける</h3><ol class="steps use">
+<li><div><h3>［＋ エフェクトを追加］を押して、選ぶ</h3><p>ここでは「キャラ・感情」→「感情表現」→「ときめき」を選びました。</p></div><img class="ui" src="img/me_u1b.webp" width="800" height="543" alt="選ぶ画面で、ときめきを選んだ所" loading="lazy"></li>
+<li><div><h3>右下の欄で、どこに出すかを選ぶ</h3><p>はじめは「原点に置く」になっています。モデルに出したいので、「付ける」に変えます。</p></div><img class="ui raw" src="img/me_u2b.webp" width="435" height="203" alt="原点に置く・付ける・近くに置く の 3 つ" loading="lazy"></li>
+<li><div><h3>モデルとボーンを選んで、［置く］を押す</h3><p>ここでは「頭」を選びました。赤い線の所から出ます。</p></div><img class="ui raw" src="img/me_u3.webp" width="420" height="42" alt="モデルとボーンを選ぶ欄" loading="lazy"></li>
+</ol>
+<h3 class="h3">どこに出すか</h3><dl class="want">
+<div><dt>地面の魔法陣・たき火など</dt><dd><b>原点に置く</b>モデルと関係なく置きます</dd></div>
+<div><dt>オーラ・手の炎・武器の光など</dt><dd><b>付ける</b>踊っても、選んだボーンについていきます</dd></div>
+<div><dt>足元の爆発・煙など</dt><dd><b>近くに置く</b>モデルが動いても、その場に残ります</dd></div>
+</dl>
+<h3 class="h3">場所や大きさを直す</h3>
+<div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/me_a0b.webp" width="558" height="658" alt="頭の上に大きなハートが出たミク" loading="lazy"><figcaption>直す前</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/me_a1b.webp" width="558" height="658" alt="顔の横に小さめのハートが出たミク" loading="lazy"><figcaption>場所と大きさを直した</figcaption></figure></div>
+<ol class="steps use">
+<li><div><h3>エフェクトの行を押す</h3><p>下に、そのエフェクトのつまみが出ます。</p></div></li>
+<li><div><h3>［位置調整］を押して、動かす</h3><p>詳細設定の上にある［位置調整］を押します。右の画面でボーン「場所」を動かして、MMD の［登録］を押すと決まります。</p></div><img class="ui raw" src="img/me_u4.webp" width="466" height="610" alt="詳細設定の上にある［位置調整］" loading="lazy"></li>
+</ol>
+<p class="sub">大きさなどは、その下のつまみで変えます。</p>
+<h3 class="h3">エフェクトを途中で変える</h3><p class="sub">エフェクトの動きは、置いたままで流れます。途中から細かく変えたい時だけ、［登録］でキーフレームを打ちます。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/me_k0.webp" width="558" height="658" alt="小さいハート" loading="lazy"><figcaption>10 フレーム</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/me_k1.webp" width="558" height="658" alt="大きくなったハート" loading="lazy"><figcaption>50 フレーム</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/me_k2.webp" width="558" height="658" alt="ハートがはじけた所" loading="lazy"><figcaption>90 フレーム</figcaption></figure></div>
+<ol class="steps use">
+<li><div><h3>赤い線を、変えたい所に合わせる</h3><p>エフェクトの区間の中に合わせます。</p></div></li>
+<li><div><h3>つまみを動かす</h3><p>ここでは「大きさ」を 0.55 から 1.1 にしました。［登録］が押せるようになります。</p></div><img class="ui raw" src="img/me_u5.webp" width="466" height="610" alt="90 フレーム目で、大きさを 1.1 にした所" loading="lazy"></li>
+<li><div><h3>［登録］を押す</h3><p>「大きさ」の行が増えて、◆ が付きます。区間のはじめにも、前の値の ◆ が付くので、そこから少しずつ変わります。</p></div><img class="ui raw" src="img/me_u6.webp" width="466" height="610" alt="大きさの行に ◆ が 2 つ付いた" loading="lazy"></li>
+</ol>
+<h3 class="h3">出る時間を変える</h3><ol class="steps use">
+<li><div><h3>長さを変える</h3><p>区間の右の端を引きます。ずっと出たままの物も、縮めると、そこで消えます。</p></div><img class="ui raw" src="img/me_u7.webp" width="466" height="220" alt="区間の右の端を引いて、長くした所" loading="lazy"></li>
+<li><div><h3>もう 1 回出す</h3><p>行の名前にマウスを乗せると出る、鉛筆を押します。そのまま、出したい所を引きます。</p></div><img class="ui raw" src="img/me_u8.webp" width="466" height="220" alt="鉛筆で、2 つ目の区間を足した所" loading="lazy"></li>
+<li><div><h3>消す</h3><p>左の名前を右クリックして、［「○○」を消す］を押します。1 回分だけ消したい時は、区間を右クリックして［削除］です。</p></div><img class="ui raw" src="img/me_u9b.webp" width="466" height="240" alt="名前を右クリックしたメニュー" loading="lazy"></li>
+</ol>
+<p class="sub">出る時間をずらしたい時は、区間をつかんで横に引きます。</p>
+<h3 class="h3">プレビューで、もっと細かく変える</h3><p class="sub">線の色や動きの速さなど、変えられる物が増えます。項目は、エフェクトごとにちがいます。決まったら、右下の［この設定にする］を押します。</p>
+<img class="ui" src="img/me_p.webp" width="903" height="796" alt="プレビューの画面。左に動く見本、右につまみ" loading="lazy"><dl class="want">
+<div><dt>置く前に調整したい</dt><dd><b>プレビュー / 詳細に調整する</b>選ぶ画面の右下にあります</dd></div>
+<div><dt>置いた後に調整したい</dt><dd><b>プレビュー詳細設定</b>区間を押すと、下に出ます</dd></div>
+<div><dt>いつも、置いてすぐ調整したい</dt><dd><b>置いたらすぐ調整</b>選ぶ画面の左下で、印を付けます</dd></div>
+</dl>
+<h3 class="h3">気に入った設定を残す</h3><p class="sub">色や大きさを、名前を付けて保存できます。同じエフェクトなら、いつでも呼び出せます。</p>
+<ol class="steps use">
+<li><div><h3>［プレビュー詳細設定］を押す</h3><p>エフェクトの行を押すと、下に出ます。</p></div><img class="ui raw" src="img/mz_f1.webp" width="466" height="234" alt="プレビュー詳細設定のボタン" loading="lazy"></li>
+<li><div><h3>［プリセット］を押して、名前を付けて［保存］</h3><p>今のつまみの値が、そのまま残ります。</p></div><img class="ui raw" src="img/mz_f2.webp" width="360" height="205" alt="プリセットに「小さめのハート」を保存した所" loading="lazy"></li>
+<li><div><h3>呼び出す時は、名前を押す</h3><p>プレビューが、その設定に変わります。右下の［この設定にする］を押すと、MMD に入ります。</p></div></li>
+</ol>
+<h3 class="h3">気に入った設定を、人に渡す</h3><p class="sub">設定をファイルにして、配れます。もらった人は、選ぶ画面からすぐ置けます。</p>
+<ol class="steps use">
+<li><div><h3>［出力］を押して、名前と作者名を書く</h3><p>もらった人の画面に、どう並ぶかも見られます。</p></div><img class="ui raw" src="img/mz_f3.webp" width="431" height="388" alt="出力の欄。名前、作者名、ひとこと" loading="lazy"></li>
+<li><div><h3>［ファイルを作る］を押す</h3><p>［フォルダを開く］で、できたファイル（.yuifx）が見られます。これを渡してください。</p></div><img class="ui raw" src="img/mz_f4.webp" width="431" height="228" alt="ファイルができた画面" loading="lazy"></li>
+<li><div><h3>もらった人は、選ぶ画面にファイルを落とす</h3><p>［＋ エフェクトを追加］で選ぶ画面を開き、その上にファイルを引いてきて離します。</p><p>元のエフェクトのすぐ下に、作者の名前つきで並びます。</p></div><img class="ui" src="img/mz_f5b.webp" width="800" height="543" alt="ときめきの下に、小さめのハートが並んだ選ぶ画面" loading="lazy"></li>
+</ol>
+<p class="sub">作った人が改変を禁止しているエフェクトは、出力できません。</p>
+<p class="more">欲しい物がない時は、<a href="#make">自分で作れます →</a></p>
+<p class="nx"><a href="#use-sky">次：時刻と空 →</a></p></article>
+<article data-ch="sky"><h2 class="ct">時刻と空</h2>
+<p class="sub">時刻のつまみ 1 本で、夜明けから夜まで変わります。空の色だけでなく、モデルに当たる光と影も変わります。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mj_1.webp" width="558" height="658" alt="5:00 夜明けの空とミク" loading="lazy"><figcaption>5:00 夜明け</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_2.webp" width="558" height="658" alt="8:20 朝の空とミク" loading="lazy"><figcaption>8:20 朝</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_3.webp" width="558" height="658" alt="11:20 昼の空とミク" loading="lazy"><figcaption>11:20 昼</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_4.webp" width="558" height="658" alt="17:10 燃える夕方の空とミク" loading="lazy"><figcaption>17:10 燃える夕方</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_5.webp" width="558" height="658" alt="18:20 日暮れの空とミク" loading="lazy"><figcaption>18:20 日暮れ</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_6.webp" width="558" height="658" alt="21:40 夜の空とミク" loading="lazy"><figcaption>21:40 夜</figcaption></figure></div>
+<p class="sub">アップだと、光のちがいがよく分かります。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mj_n1.webp" width="558" height="658" alt="5:00の空とミク" loading="lazy"><figcaption>5:00</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_n2.webp" width="558" height="658" alt="11:20の空とミク" loading="lazy"><figcaption>11:20</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_n3.webp" width="558" height="658" alt="17:10の空とミク" loading="lazy"><figcaption>17:10</figcaption></figure></div>
+<h3 class="h3">空のタイプ</h3><p class="sub">星やオーロラ、雪の空にもできます。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mj_k1.webp" width="558" height="658" alt="満天の星の空とミク" loading="lazy"><figcaption>満天の星</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_k2.webp" width="558" height="658" alt="オーロラの空とミク" loading="lazy"><figcaption>オーロラ</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_k3.webp" width="558" height="658" alt="絵の空（昼）の空とミク" loading="lazy"><figcaption>絵の空（昼）</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_k4.webp" width="558" height="658" alt="しんしん雪の空とミク" loading="lazy"><figcaption>しんしん雪</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_k5.webp" width="558" height="658" alt="朝霧の空とミク" loading="lazy"><figcaption>朝霧</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_k6.webp" width="558" height="658" alt="ダイヤモンドダストの空とミク" loading="lazy"><figcaption>ダイヤモンドダスト</figcaption></figure></div>
+<h3 class="h3">変え方</h3><ol class="steps use">
+<li><div><h3>［Time/Sky］を押す</h3><p>左の画面の上にあります。空と時刻、天気のつまみが出ます。<br>※ 天気は、お試し版です。</p></div><img class="ui raw" src="img/mj_u1.webp" width="466" height="306" alt="Time/Sky のタブ。空のタイプと時刻のつまみ" loading="lazy"></li>
+<li><div><h3>「時刻」を動かす</h3><p>右へ動かすほど、遅い時刻になります。下に、今の時刻と「夜明け」「昼」「夕方」などの名前が出ます。</p><p>空の色といっしょに、モデルに当たる光と影も変わります。</p></div></li>
+<li><div><h3>「空のタイプ」を選ぶ</h3><p>空そのものを変えたい時に使います。押すと、種類が並びます。変わるまで数秒かかる物もあります。</p><p>台風の目・巨大な竜巻・しんしん雪・吹雪・ダイヤモンドダスト・朝霧・砂嵐・赤い空の嵐は、天気が決まっている空です。時刻と、下のつまみは使えません（薄い字になります）。</p><p>満天の星・オーロラなどの星の空は、いつも夜です。この空でも、時刻と、下のつまみは使えません。</p></div><img class="ui raw" src="img/mj_u2.webp" width="466" height="294" alt="しんしん雪を選ぶと、時刻と天気のつまみが薄くなる" loading="lazy"></li>
+</ol>
+<h3 class="h3">くもりと雨上がり</h3>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mj_z0.webp" width="558" height="658" alt="何もしないの空とミク" loading="lazy"><figcaption>何もしない</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_z1.webp" width="558" height="658" alt="雨上がり 100の空とミク" loading="lazy"><figcaption>雨上がり 100</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_z2.webp" width="558" height="658" alt="くもり 100の空とミク" loading="lazy"><figcaption>くもり 100</figcaption></figure></div>
+<h3 class="h3">夜に、顔が暗い時</h3><p class="sub">［Camera］のタブの「カメラの光」を上げると、カメラの側から照らせます。カメラが遠くて届かない時は、「光を遠くまで」も上げてください。</p>
+<div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/mj_y0.webp" width="558" height="658" alt="そのままの空とミク" loading="lazy"><figcaption>そのまま</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_y1.webp" width="558" height="658" alt="カメラの光を上げたの空とミク" loading="lazy"><figcaption>カメラの光を上げた</figcaption></figure></div>
+<h3 class="h3">曲の途中で変える</h3><p class="sub">夕方から夜へ、少しずつ変えてみます。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mj_g0.webp" width="558" height="658" alt="0 コマの空とミク" loading="lazy"><figcaption>0 コマ</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_g1.webp" width="558" height="658" alt="途中の空とミク" loading="lazy"><figcaption>途中</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mj_g2.webp" width="558" height="658" alt="夜の ◆の空とミク" loading="lazy"><figcaption>夜の ◆</figcaption></figure></div>
+<ol class="steps use">
+<li><div><h3>はじめの空を決めて、［登録］を押す</h3><p>赤い線を 0 に合わせ、「時刻」を夕方にして、［登録］を押します。登録した所に ◆ が付きます。</p></div></li>
+<li><div><h3>変えたい所へ、赤い線を動かす</h3><p>上の数字の所を押すと、赤い線が動きます。数字はコマ数で、30 で 1 秒です。</p><p>「時刻」を夜にすると、［登録］が押せるようになります。</p></div><img class="ui raw" src="img/mj_u3.webp" width="466" height="306" alt="赤い線を動かして、時刻を夜にした所" loading="lazy"></li>
+<li><div><h3>もう一度［登録］を押す</h3><p>2 つ目の ◆ が付きました。再生すると、◆ と ◆ の間で、夕方から夜へ少しずつ変わります。</p></div><img class="ui raw" src="img/mj_u4.webp" width="466" height="306" alt="時刻の行に、夕方と夜の ◆ が付いた" loading="lazy"></li>
+</ol>
+<h3 class="h3">したい事から探す</h3><dl class="want">
+<div><dt>朝・夕方・夜にしたい</dt><dd><b>時刻</b>夜明けから深夜まで、つまみ 1 本で変わります</dd></div>
+<div><dt>空を変えたい</dt><dd><b>空のタイプ</b>満天の星・オーロラ・吹雪・朝霧などから選びます</dd></div>
+<div><dt>くもりにしたい</dt><dd><b>くもり</b></dd></div>
+<div><dt>雨のあとにしたい</dt><dd><b>雨上がり</b></dd></div>
+<div><dt>夕焼けを赤くしたい</dt><dd><b>夕焼けの赤み</b></dd></div>
+<div><dt>逆光にしたい</dt><dd><b>太陽をうしろへ</b></dd></div>
+<div><dt>光だけを目立たせたい</dt><dd><b>空のタイプ → 真っ暗闇</b></dd></div>
+</dl>
+<p class="nx"><a href="#use-cam">次：カメラ →</a></p></article>
+<article data-ch="cam"><h2 class="ct">カメラ</h2>
+<p class="sub">写真のように背景をぼかしたり、カメラの側からモデルを照らしたりできます。ここの絵は、ステージ「夜の水辺」と、空のタイプ「静かな星」で撮りました。</p>
+<h3 class="h3">背景をぼかす</h3>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mc_b0.webp" width="558" height="658" alt="ボケの強さ 0 の時のミクと夜景" loading="lazy"><figcaption>ボケの強さ 0</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mc_b1.webp" width="558" height="658" alt="ボケの強さ 20 の時のミクと夜景" loading="lazy"><figcaption>ボケの強さ 20</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mc_b2.webp" width="558" height="658" alt="ボケの強さ 60 の時のミクと夜景" loading="lazy"><figcaption>ボケの強さ 60</figcaption></figure></div>
+<h3 class="h3">後ろの明かりを、丸くぼかす（玉ボケ）</h3><p class="sub">上のまん中の絵の、左上の明かりを大きくした所です。</p>
+<div class="cmp big" style="--n:2"><figure style="aspect-ratio:230/230"><img src="img/mc_t0.webp" width="230" height="230" alt="玉ボケ 0 の時のミクと夜景" loading="lazy"><figcaption>玉ボケ 0</figcaption></figure><figure style="aspect-ratio:230/230"><img src="img/mc_t1.webp" width="230" height="230" alt="大きさ 100・輝き 100 の時のミクと夜景" loading="lazy"><figcaption>大きさ 100・輝き 100</figcaption></figure></div>
+<h3 class="h3">モデルを明るくする</h3>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mc_h0.webp" width="558" height="658" alt="カメラの光 0 の時のミクと夜景" loading="lazy"><figcaption>カメラの光 0</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mc_h1.webp" width="558" height="658" alt="カメラの光 56 の時のミクと夜景" loading="lazy"><figcaption>カメラの光 56</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mc_h2.webp" width="558" height="658" alt="＋ 光の大きさ 100 の時のミクと夜景" loading="lazy"><figcaption>＋ 光の大きさ 100</figcaption></figure></div>
+<h3 class="h3">背景を近く見せる</h3><p class="sub">モデルの大きさはほとんど変わらず、後ろの景色だけが近づいたり、遠ざかったりします。近くすると、カメラが離れるので、モデルは少し暗くなります。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mc_n0.webp" width="558" height="658" alt="背景の近さ −100 の時のミクと夜景" loading="lazy"><figcaption>背景の近さ −100</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mc_n1.webp" width="558" height="658" alt="0（はじめの値） の時のミクと夜景" loading="lazy"><figcaption>0（はじめの値）</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mc_n2.webp" width="558" height="658" alt="背景の近さ 100 の時のミクと夜景" loading="lazy"><figcaption>背景の近さ 100</figcaption></figure></div>
+<h3 class="h3">ふちの色ずれ</h3><p class="sub">モデルや明かりのふちに、レンズのような青や黄色のにじみが出ます。</p>
+<div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/mc_f0.webp" width="558" height="658" alt="ふちの色ずれ 0 の時のミクと夜景" loading="lazy"><figcaption>ふちの色ずれ 0</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mc_f1.webp" width="558" height="658" alt="ふちの色ずれ 100 の時のミクと夜景" loading="lazy"><figcaption>ふちの色ずれ 100</figcaption></figure></div>
+<h3 class="h3">使い方</h3><ol class="steps use">
+<li><div><h3>［Camera］を押す</h3><p>左の画面の上にあります。上が「光と背景」、下が「ピントとボケ」です。</p></div><img class="ui raw" src="img/mc_u1.webp" width="466" height="556" alt="Camera のタブ。光と背景、ピントとボケのつまみ" loading="lazy"></li>
+<li><div><h3>「カメラの光」で、顔を明るくする</h3><p>夜の場面では、先に顔の明るさを決めると、あとが楽です。</p><p>影がきつい時は、「光の大きさ」を上げると、ふんわりします。</p></div></li>
+<li><div><h3>「ボケの強さ」を少しずつ上げる</h3><p>「ピントの場所」が「自動」なら、ピントは自動で合います。</p><p>顔に寄っている時は、10〜20 くらいで十分ぼけます。上げすぎると、明かりが溶けて見えなくなります。</p></div></li>
+<li><div><h3>「玉ボケの大きさ」と「玉ボケの輝き」を上げる</h3><p>後ろに、窓やライトのような小さい明かりがある場所で使います。「ボケの強さ」が 0 だと、出ません。</p></div></li>
+</ol>
+<h3 class="h3">曲の途中でぼかす</h3><ol class="steps use">
+<li><div><h3>はじめの所で、［登録］を押す</h3><p>赤い線を 0 に合わせ、「ボケの強さ」を 0 にして、［登録］を押します。</p></div></li>
+<li><div><h3>赤い線を動かして、つまみを動かす</h3><p>ぼかしたい所へ赤い線を動かして、「ボケの強さ」を 20 にします。［登録］が押せるようになります。</p></div><img class="ui raw" src="img/mc_u2.webp" width="466" height="326" alt="120 コマ目で、ボケの強さを 20 にした所" loading="lazy"></li>
+<li><div><h3>もう一度［登録］を押す</h3><p>「ボケの強さ」の横が ◆ になれば、登録できています。◆ と ◆ の間で、少しずつぼけていきます。</p></div><img class="ui raw" src="img/mc_u3.webp" width="466" height="310" alt="ボケの強さの横に、黒い ◆ が付いた" loading="lazy"></li>
+</ol>
+<h3 class="h3">したい事から探す</h3><dl class="want">
+<div><dt>背景をぼかしたい</dt><dd><b>ボケの強さ</b></dd></div>
+<div><dt>ピントを決めたい</dt><dd><b>ピントの場所</b>「自動」か「自分で」を選びます</dd></div>
+<div><dt>後ろの光を丸くぼかしたい</dt><dd><b>玉ボケの大きさ・玉ボケの輝き</b></dd></div>
+<div><dt>手前の物がぼけすぎる</dt><dd><b>手前のボケを弱く</b></dd></div>
+<div><dt>モデルが暗い</dt><dd><b>カメラの光</b>カメラの側から照らします</dd></div>
+<div><dt>背景を近く見せたい</dt><dd><b>背景の近さ</b></dd></div>
+<div><dt>レンズの色のにじみを足したい</dt><dd><b>ふちの色ずれ</b></dd></div>
+</dl>
+<p class="nx"><a href="#use-sh">次：シェーダー →</a></p></article>
+<article data-ch="sh"><h2 class="ct">シェーダー</h2>
+<p class="sub">［Shader］のタブです。モデルの塗り方を、モデルごとに選びます。絵は、押すと大きく見られます。</p><div class="cmp" style="--n:3"><figure><img src="img/mk_idol.webp" width="558" height="618" alt="Idol Glossy の顔のアップ" loading="lazy"><figcaption>Idol Glossy</figcaption></figure><figure><img src="img/mk_real.webp" width="558" height="618" alt="Real Shader の顔のアップ" loading="lazy"><figcaption>Real Shader</figcaption></figure><figure><img src="img/mk_anime.webp" width="558" height="618" alt="Anime Shader の顔のアップ" loading="lazy"><figcaption>Anime Shader</figcaption></figure><figure><img src="img/mk_25d.webp" width="558" height="618" alt="2.5D Shader の顔のアップ" loading="lazy"><figcaption>2.5D Shader</figcaption></figure><figure><img src="img/mk_none.webp" width="558" height="618" alt="なし の顔のアップ" loading="lazy"><figcaption>なし</figcaption></figure><figure><img src="img/mq_c.webp" width="558" height="618" alt="材質登録で服を革、袖をエナメルにした、Real Shader のアップ" loading="lazy"><figcaption>Real Shader＋材質登録</figcaption></figure></div>
+<p class="sub">全身だと、こう見えます。</p>
+<div class="cmp" style="--n:5"><figure style="aspect-ratio:350/658"><img src="img/mk_none_z.webp" width="350" height="658" alt="なし の全身" loading="lazy"><figcaption>なし</figcaption></figure><figure style="aspect-ratio:350/658"><img src="img/mk_idol_z.webp" width="350" height="658" alt="Idol Glossy の全身" loading="lazy"><figcaption>Idol Glossy</figcaption></figure><figure style="aspect-ratio:350/658"><img src="img/mk_real_z.webp" width="350" height="658" alt="Real Shader の全身" loading="lazy"><figcaption>Real Shader</figcaption></figure><figure style="aspect-ratio:350/658"><img src="img/mk_anime_z.webp" width="350" height="658" alt="Anime Shader の全身" loading="lazy"><figcaption>Anime Shader</figcaption></figure><figure style="aspect-ratio:350/658"><img src="img/mk_25d_z.webp" width="350" height="658" alt="2.5D Shader の全身" loading="lazy"><figcaption>2.5D Shader</figcaption></figure></div>
+<p class="sub">同じモデル・同じ空で、シェーダーだけを変えています。Idol Glossy は、明るさを 82 にしています。</p>
+<dl class="want">
+<div><dt>Real Shader</dt><dd><b>リアルな塗り</b>肌・布・金属などの質感が出ます</dd></div>
+<div><dt>Anime Shader</dt><dd><b>アニメの塗り</b></dd></div>
+<div><dt>2.5D Shader</dt><dd><b>アニメとリアルの間の塗り</b></dd></div>
+<div><dt>Idol Glossy</dt><dd><b>ダンス動画・MV 向け</b>つやと服のしわがきれいに出ます。材質は自動で決まります</dd></div>
+<div><dt>なし</dt><dd><b>MMD のままの塗り</b>シェーダーを外したい時も、これを選びます</dd></div>
+</dl><h3 class="h3">付け方</h3><ol class="steps use">
+<li><div><h3>［Shader］を押す</h3><p>左の画面の上にあります。MMD に読み込んだモデルが、1 行ずつ並びます。</p></div><img class="ui raw" src="img/mk_tab.webp" width="466" height="28" alt="Effects・Time/Sky・Camera・Shader・Yui のタブ" loading="lazy"></li>
+<li><div><h3>モデルの行で、シェーダーを選ぶ</h3><p>「シェーダー」の下の欄を押して、使いたい物を選びます。肌・髪・服などは、自動で見分けて塗ります。</p><p>数秒で変わります。2.5D Shader は、はじめの 1 回だけ時間がかかります。頂点数が約 29 万のモデルで、40 秒ほどです。</p></div><img class="ui raw" src="img/mk_sel.webp" width="438" height="140" alt="モデルの行で Real Shader を選んだ所" loading="lazy"></li>
+<li><div><h3>つまみで整える</h3><p>モデルの行を押すと、下に、そのモデルのつまみが出ます。</p><p>Idol Glossy を昼の空で使う時は、「明るさ」を右へ動かすと、肌が明るくなります。迷ったら［初期値にもどす］で戻せます。</p></div><img class="ui raw" src="img/mk_knob.webp" width="466" height="370" alt="Idol Glossy のつまみ。明るさを 82 にした所" loading="lazy"></li>
+</ol>
+<h3 class="h3" id="use-sh-mat">材質登録：服・髪・瞳を変える</h3><p class="sub">自動の見分けが外れて、服が肌のように塗られた時も、ここで直せます。</p>
+<p class="sub">服をニット、ネクタイをデニム、袖をもこもこに変えた所です。</p>
+<div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/mq_a.webp" width="558" height="658" alt="変える前。服も袖も、つるっと見える" loading="lazy"><figcaption>変える前</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mq_b.webp" width="558" height="658" alt="変えた後。服に編み目、袖に毛が出ている" loading="lazy"><figcaption>ニット・デニム・もこもこ</figcaption></figure></div>
+<p class="sub">同じ袖でも、材質でこれだけ変わります。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mq_s0.webp" width="558" height="658" alt="元の袖" loading="lazy"><figcaption>元のまま</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mq_s1.webp" width="558" height="658" alt="毛の生えた袖" loading="lazy"><figcaption>もこもこ</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mq_s2.webp" width="558" height="658" alt="強く光る袖" loading="lazy"><figcaption>エナメル</figcaption></figure></div>
+<ol class="steps use">
+<li><div><h3>［材質登録］を押す</h3><p>モデルの行にあります。「なし」と Idol Glossy の時は押せません。Real・Anime・2.5D のどれかを選んでから押してください。</p></div><img class="ui raw" src="img/mk_mat.webp" width="438" height="80" alt="モデルの行にある［材質登録］" loading="lazy"></li>
+<li><div><h3>変えたい所を押す</h3><p>モデルが出ます。服や髪など、変えたい所を押してください。</p><p>左ドラッグで動かす、右ドラッグで回す、ホイールで大きさを変えられます。</p></div><img class="ui" src="img/mk_m1.webp" width="1056" height="780" alt="材質登録の画面。ミクの全身が出ている" loading="lazy"></li>
+<li><div><h3>分類を確かめる</h3><p>押した所だけが明るくなり、左に「服」「小物」「髪・毛」「肌」「目など」が出ます。自動で決まっているので、ちがう時だけ選び直します。</p><p>服が肌のように塗られる時は、ここで「服」を選びます。</p></div><img class="ui" src="img/mq_m1.webp" width="1056" height="780" alt="シャツを押した所。左の分類は「服」になっている" loading="lazy"></li>
+<li><div><h3>材質を選ぶ</h3><p>下に、材質の見本が並びます。押すと、すぐに見た目が変わります。横にも続いています。</p><p>「布」「革」「金属」などを押すと、その種類の所へ飛べます。</p></div><img class="ui" src="img/mq_m2.webp" width="1056" height="780" alt="シャツをニットにした所" loading="lazy"></li>
+<li><div><h3>ほかの所も変える</h3><p>［全身にもどる］を押すと、別の所を選べます。</p><p>変えた所は、右上に並びます。やめたい時は、横の × を押してください。</p></div><img class="ui raw" src="img/mq_chg.webp" width="216" height="210" alt="変えた所：袖はもこもこ、ネクタイはデニム、服はニット" loading="lazy"></li>
+<li><div><h3>押しにくい所は、場所の一覧から</h3><p>左上の［場所の一覧］に、全部の場所が名前で並びます。</p><p>だいだい色の数字は、自動では何か分からなかった所の数です。見た目がおかしくなければ、そのままで大丈夫です。</p></div><img class="ui" src="img/mq_m3.webp" width="1056" height="780" alt="場所の一覧を開いた所" loading="lazy"></li>
+<li><div><h3>［MMD に反映］を押す</h3><p>右上の白いボタンです。押すと、MMD のモデルが変わります。設定は、モデルごとに覚えます。</p><p>組み合わせを取っておきたい時は、［保存・ほか］で名前を付けて保存できます。</p></div><img class="ui" src="img/mq_m4.webp" width="1056" height="780" alt="右上の［MMD に反映］。服はニット、袖はもこもこになっている" loading="lazy"></li>
+</ol>
+<h3 class="h3">瞳と白目を変える</h3><p class="sub">瞳の模様と、白目の写りこみを選べます。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:600/330"><img src="img/eye0.webp" width="600" height="330" alt="瞳のデザイン：なし" loading="lazy"><figcaption>なし</figcaption></figure><figure style="aspect-ratio:600/330"><img src="img/eye1.webp" width="600" height="330" alt="瞳のデザイン：星" loading="lazy"><figcaption>星</figcaption></figure><figure style="aspect-ratio:600/330"><img src="img/eye2.webp" width="600" height="330" alt="瞳のデザイン：同心円" loading="lazy"><figcaption>同心円</figcaption></figure><figure style="aspect-ratio:600/330"><img src="img/eye3.webp" width="600" height="330" alt="瞳のデザイン：ハート" loading="lazy"><figcaption>ハート</figcaption></figure><figure style="aspect-ratio:600/330"><img src="img/eye4.webp" width="600" height="330" alt="瞳のデザイン：銀河" loading="lazy"><figcaption>銀河</figcaption></figure><figure style="aspect-ratio:600/330"><img src="img/eye5.webp" width="600" height="330" alt="瞳のデザイン：猫の目" loading="lazy"><figcaption>猫の目</figcaption></figure></div>
+<p class="sub">モデルによっては、白目だけを選べません。</p><p class="sub">目を動かすと、模様が瞳についてこないモデルがあります。</p>
+<ol class="steps use">
+<li><div><h3>瞳のデザインを選ぶ</h3><p>材質登録の画面の右上にある「瞳のデザイン」から選びます。顔に寄って、選んだ模様が出ます。</p><p>目を押すと、右で「デザインの強さ」と「模様の大きさ」を変えられます。</p></div></li>
+<li><div><h3>白目の写りこみを選ぶ</h3><p>右上の「白目の写りこみ」の欄を押すと、白目の画面に移ります。右の「写りこみの形」から選びます。</p></div></li>
+<li><div><h3>MMD に反映する</h3><p>［全身にもどる］を押してから、右上の［MMD に反映］を押します。</p></div></li>
+</ol>
+
+<h3 class="h3">気に入った材質を残す</h3>
+<ol class="steps use">
+<li><div><h3>材質登録の画面で、［保存した設定 ▾］を押す</h3><p>名前を付けて［今の設定を保存］を押します。</p></div></li>
+<li><div><h3>呼び出す時は、一覧の名前を押す</h3><p>［MMD に反映］を押すと、MMD に出ます。</p></div></li>
+</ol>
+<p class="sub">材質の設定は、ファイルに出せません。</p>
+<p class="nx"><a href="#use-hen">次：変身 →</a></p></article>
+<article data-ch="hen"><h2 class="ct">変身</h2>
+<p class="sub">曲の途中で、服や髪の見た目を変えたり、体ごと消したりできます。ここでは、服を「星空」に変えてから、「燃えつきる」で消します。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mh_n0.webp" width="558" height="658" alt="変わる前の服のアップ" loading="lazy"><figcaption>変わる前</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mh_n1.webp" width="558" height="658" alt="服が光りながら変わっていく" loading="lazy"><figcaption>変わる途中</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mh_n2.webp" width="558" height="658" alt="星空の服になった" loading="lazy"><figcaption>星空</figcaption></figure></div>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/mh_n3.webp" width="558" height="658" alt="袖と手から燃えはじめる" loading="lazy"><figcaption>燃えはじめ</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mh_n4.webp" width="558" height="658" alt="服と腕が燃えていく" loading="lazy"><figcaption>燃えていく</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mh_n5.webp" width="558" height="658" alt="髪と顔まで燃えて、消える直前" loading="lazy"><figcaption>消える直前</figcaption></figure></div>
+<p class="sub">全身だと、こう見えます。空は、夜明け（5:00）です。</p>
+<div class="cmp" style="--n:6"><figure style="aspect-ratio:350/658"><img src="img/mh_f0.webp" width="350" height="658" alt="変わる前" loading="lazy"><figcaption>変わる前</figcaption></figure><figure style="aspect-ratio:350/658"><img src="img/mh_f1.webp" width="350" height="658" alt="足もとから" loading="lazy"><figcaption>足もとから</figcaption></figure><figure style="aspect-ratio:350/658"><img src="img/mh_f2.webp" width="350" height="658" alt="途中" loading="lazy"><figcaption>途中</figcaption></figure><figure style="aspect-ratio:350/658"><img src="img/mh_f3.webp" width="350" height="658" alt="星空" loading="lazy"><figcaption>星空</figcaption></figure><figure style="aspect-ratio:350/658"><img src="img/mh_f4.webp" width="350" height="658" alt="燃えていく" loading="lazy"><figcaption>燃えていく</figcaption></figure><figure style="aspect-ratio:350/658"><img src="img/mh_f5.webp" width="350" height="658" alt="消える直前" loading="lazy"><figcaption>消える直前</figcaption></figure></div>
+<h3 class="h3">服を星空に変える</h3><ol class="steps use">
+<li><div><h3>シェーダーを選んで、［変身（デコる）］を押す</h3><p>［Shader］のタブで、モデルに Real Shader・Anime Shader・Idol Glossy のどれかを付けてから押します。2.5D Shader では、まだ使えません。</p></div><img class="ui raw" src="img/mh_sh.webp" width="438" height="140" alt="モデルの行の右にある［変身（デコる）］" loading="lazy"></li>
+<li><div><h3>「星空」を選んで、［取り込む］を押す</h3><p>右の絵を押すと、左に大きく出ます。よければ、左下の［取り込む］を押します。20 秒くらいかかります。</p><p>上の「体ごと変わる」「身にまとう」「消える（現れる）」を押すと、ほかの種類も見られます。</p></div><img class="ui" src="img/mh_w1b.webp" width="1180" height="780" alt="星空を取り込んでいる所。右上に進み具合と、次にする事が出ている" loading="lazy"></li>
+<li><div><h3>服だけ・小物だけに付けたい時</h3><p>取り込む前に［付ける場所］を押して、いらない所の印を外します。全部でよければ、何もしなくて大丈夫です。</p></div><img class="ui raw" src="img/mh_w2.webp" width="520" height="300" alt="付ける場所。服と、金具・小物に印が付いている" loading="lazy"></li>
+<li><div><h3>変身の行の、鉛筆を押す</h3><p>［Effects］のタブに戻ると、「人」に、モデルの名前の行が増えています。名前にマウスを乗せると、鉛筆が出ます。</p></div><img class="ui raw" src="img/mh_pen.webp" width="462" height="186" alt="人の行に出た鉛筆" loading="lazy"></li>
+<li><div><h3>変身させたい所を引いて、「星空」を選ぶ</h3><p>行を横に引くと、「何に変身しますか」が出ます。引いた所の間だけ、星空の服になります。</p><p>上の数字はコマ数です。30 で 1 秒です。変わりきるまでに 45 コマかかるので、長めに引いてください。</p></div><img class="ui raw" src="img/mh_kind.webp" width="462" height="246" alt="引いた所に「何に変身しますか」が出ている" loading="lazy"></li>
+</ol>
+<h3 class="h3">燃えて消える</h3><ol class="steps use">
+<li><div><h3>「燃えつきる」を取り込む</h3><p>［変身（デコる）］をもう一度押し、上の「消える（現れる）」から選んで、［取り込む］を押します。</p><p>「消える（現れる）」の変身は、Real Shader か Anime Shader の時に使えます。Idol Glossy では使えません。</p></div><img class="ui" src="img/mh_w3.webp" width="1180" height="780" alt="消える（現れる）の一覧。燃えつきるを選んでいる" loading="lazy"></li>
+<li><div><h3>消したい所を引いて、「燃えつきる」を選ぶ</h3><p>同じ行の鉛筆を押して、消したい所を引きます。引いた所の始まりから、足もとが燃えて消えていきます。</p><p>一覧に「燃えつきる」が出ない時は、プレビュー画面の左上の［MMD］を押して、［Yui］に戻してください。</p></div><img class="ui raw" src="img/mh_two.webp" width="462" height="326" alt="一覧に、星空と燃えつきるが出ている" loading="lazy"></li>
+<li><div><h3>星空の服のまま燃やす</h3><p>「星空」の区間の右の端を引いて、「燃えつきる」の後ろまで伸ばします。2 つが重なった所では、星空の服のまま燃えます。</p></div></li>
+<li><div><h3>ほかの変身に替える</h3><p>区間の名前を押すと、取り込んだ変身から選べます。</p></div><img class="ui raw" src="img/mh_swap.webp" width="462" height="476" alt="区間の名前を押して、一覧を出した所" loading="lazy"></li>
+</ol>
+<p class="nx"><a href="#use-yui">次：Yui（環境設定） →</a></p></article>
+<article data-ch="yui"><h2 class="ct">Yui（環境設定）</h2>
+<p class="q">はじめは、何も触らなくて大丈夫です。</p><p class="sub">影や光など、画面全体の見え方を決める所です。再生してみて、気になった所だけを動かしてください。</p>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/my_e0.webp" width="558" height="658" alt="暗めのミク" loading="lazy"><figcaption>露出を下げた</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_e1.webp" width="558" height="658" alt="はじめの明るさのミク" loading="lazy"><figcaption>はじめの値</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_e2.webp" width="558" height="658" alt="明るいミク" loading="lazy"><figcaption>露出を上げた</figcaption></figure></div>
+<h3 class="h3">変え方</h3>
+<ol class="steps use">
+<li><div><h3>先に、時刻を決める</h3><p>朝・夜などは、ここではなく［Time/Sky］のタブで変えます。</p></div></li>
+<li><div><h3>［Yui］を押して、組を選ぶ</h3><p>「影」「光」「闇」「空」「空間」の 5 つに分かれています。</p></div><img class="ui raw" src="img/my_u1.webp" width="466" height="610" alt="Yui のタブ。影のつまみが並んでいる" loading="lazy"></li>
+<li><div><h3>つまみを 1 つだけ動かして、見る</h3><p>まずは「空間」の「露出」から。画面全体の明るさが変わります。</p><p>いくつも一度に動かすと、どれが効いたか分からなくなります。</p></div><img class="ui raw" src="img/my_u2.webp" width="466" height="610" alt="空間の組で、露出を上げた所" loading="lazy"></li>
+<li><div><h3>戻したい時は、［初期値にもどす］を押す</h3><p>今開いている組だけが、はじめの値になります。全部なら、下の［全部初期値］です。</p></div></li>
+</ol>
+<h3 class="h3">影</h3>
+<h4 class="grp">影の濃さ</h4><div class="cmp big" style="--n:3"><figure style="aspect-ratio:558/658"><img src="img/my_a0.webp" width="558" height="658" alt="影が薄いミク" loading="lazy"><figcaption>0</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_a1.webp" width="558" height="658" alt="はじめの影のミク" loading="lazy"><figcaption>50（はじめ）</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_a2.webp" width="558" height="658" alt="影が真っ黒なミク" loading="lazy"><figcaption>100</figcaption></figure></div>
+<h4 class="grp">影のやわらかさ</h4><div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/my_b0.webp" width="558" height="658" alt="影のふちがくっきりしたミク" loading="lazy"><figcaption>0</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_b1.webp" width="558" height="658" alt="影のふちがぼけたミク" loading="lazy"><figcaption>100</figcaption></figure></div>
+<dl class="want"><div><dt>顔が影で暗い</dt><dd><b>顔の影</b>下げます</dd></div></dl>
+<h3 class="h3">光</h3>
+<h4 class="grp">ふちの光（リムライト）</h4><div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/my_r0.webp" width="558" height="658" alt="ふちが光っていないミク" loading="lazy"><figcaption>0</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_r1.webp" width="558" height="658" alt="髪や体のふちが白く光るミク" loading="lazy"><figcaption>100</figcaption></figure></div>
+<p class="sub">光がモデルの後ろにある時に出ます。この絵は、「空」の「太陽の向き」で、太陽を後ろへ回しました。</p>
+<dl class="want"><div><dt>光がまぶしい</dt><dd><b>光の強さ</b>下げます</dd></div><div><dt>光をふんわりさせたい</dt><dd><b>にじみ</b>上げます。ライトなど、光る物のまわりに出ます</dd></div><div><dt>ライトで、まわりをもっと照らしたい</dt><dd><b>まわりを照らす</b>上げます</dd></div><div><dt>霧の中の街灯のようにしたい</dt><dd><b>光のまわりの空気</b>上げます</dd></div></dl>
+<h3 class="h3">闇</h3>
+<h4 class="grp">暗さ</h4><div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/my_d0.webp" width="558" height="658" alt="日暮れのミク" loading="lazy"><figcaption>0（はじめ）</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_d1.webp" width="558" height="658" alt="暗くした日暮れのミク" loading="lazy"><figcaption>54</figcaption></figure></div>
+<dl class="want"><div><dt>空と背景だけ暗くしたい</dt><dd><b>空・背景の暗さ</b>上げます</dd></div><div><dt>暗くて、形が見えない</dt><dd><b>暗部を残す</b>上げます</dd></div><div><dt>夜を青くしたい</dt><dd><b>青さ</b>上げます</dd></div></dl>
+<h3 class="h3">空</h3>
+<dl class="want"><div><dt>光の来る向きを変えたい</dt><dd><b>太陽の向き・太陽の高さ</b>夜は、月の向き・月の高さです</dd></div><div><dt>雲を増やしたい・減らしたい</dt><dd><b>雲の量</b></dd></div></dl>
+<h3 class="h3">空間</h3>
+<h4 class="grp">空気遠近</h4><div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/my_f0.webp" width="558" height="658" alt="遠くまで見える" loading="lazy"><figcaption>50（はじめ）</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_f1.webp" width="558" height="658" alt="遠くの壁と柱がかすむ" loading="lazy"><figcaption>100</figcaption></figure></div>
+<p class="sub">上げるほど、遠くの物がかすみます。近くのモデルは、ほとんど変わりません。</p>
+<h4 class="grp">太陽の光の筋</h4><div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/my_i0.webp" width="558" height="658" alt="太陽を背にしたミク" loading="lazy"><figcaption>0（はじめ）</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_i1.webp" width="558" height="658" alt="右上から光が差しこむミク" loading="lazy"><figcaption>100</figcaption></figure></div>
+<p class="sub">カメラを太陽の方へ向けると、よく見えます。「漂うちり」も同じです。上げると、空気に白い粒が舞います。</p>
+<dl class="want"><div><dt>明るい所が、白くとぶ</dt><dd><b>白とびを防ぐ</b>上げます</dd></div></dl>
+<h3 class="h3">気に入った設定を残す</h3><p class="sub">名前を付けて保存すると、ほかの pmm でも呼び出せます。時刻やカメラの設定も、一緒に入れられます。</p>
+<div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/mz_v0.webp" width="558" height="658" alt="昼のミク" loading="lazy"><figcaption>はじめの設定</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/mz_v1.webp" width="558" height="658" alt="夕焼けの光がふちに当たるミク" loading="lazy"><figcaption>保存した設定を呼び出した</figcaption></figure></div>
+<ol class="steps use">
+<li><div><h3>［保存］を押して、名前を付ける</h3><p>「入れる物」で、一緒に残す物を選びます。時刻も残したい時は「Time/Sky」に印を付けます。</p></div><img class="ui raw" src="img/mz_u1.webp" width="466" height="240" alt="保存の欄。名前と入れる物" loading="lazy"></li>
+<li><div><h3>呼び出す時は、［自分の設定 ▾］を押す</h3><p>名前を押すと、全部入ります。下の「影」「光」などを押すと、その部分だけ入ります。</p></div><img class="ui raw" src="img/mz_u2.webp" width="466" height="275" alt="保存した設定の一覧" loading="lazy"></li>
+</ol>
+<h3 class="h3">気に入った設定を、人に渡す</h3><p class="sub">設定をファイルにして、配れます。入るのは、つまみの名前と数字だけです。モデルやステージ、エフェクトは入りません。</p>
+<ol class="steps use">
+<li><div><h3>［ファイルに出す］を押す</h3><p>名前・作った人・ひとことを書きます。書いた名前は、もらった人にも見えます。</p></div><img class="ui raw" src="img/mz_u3.webp" width="466" height="355" alt="ファイルに出す欄。名前、作った人、ひとこと、入れる物" loading="lazy"></li>
+<li><div><h3>下の［ファイルに出す］を押す</h3><p>パソコンの「ダウンロード」に、「夕焼けのふんわり.yui」のようなファイルができます。これを渡してください。</p></div></li>
+<li><div><h3>もらった人は、［ファイルから入れる］を押す</h3><p>開いた画面にファイルを入れます。［自分の設定］の一覧に足されるので、そこから選びます。</p></div></li>
+</ol>
+<h3 class="h3">困ったら</h3>
+<dl class="want"><div><dt>重い</dt><dd><b>上の［軽量］</b>画質は、いつでも変えられます</dd></div></dl>
+<p class="sub">ここの設定は、曲の途中では変わりません。画面の全体に効きます。</p>
+
+<p class="nx"><a href="#use-q">次：困った時 →</a></p></article>
+<article data-ch="q"><h2 class="ct">困った時</h2>
+<p class="sub">当てはまる「？」を押すと、直し方が出ます。</p>
+<h3 class="h3">エフェクト</h3>
+<div class="faq">
+<details><summary>置いたのに、見えない</summary><p>赤い線が、区間（色の付いた帯）の中にあるか見てください。区間の外では出ません。中にあるのに見えない時は、カメラに映らない所にあるのかもしれません。区間を押して［位置調整］で動かせます。</p></details>
+<details><summary>白っぽくて、よく見えない</summary><p>明るい昼の空では、炎や光は目立ちません。［Time/Sky］で時刻を夜にするか、空のタイプを「真っ暗闇」にしてみてください。どんな明るさに合うかは、エフェクトを選ぶ画面の「合う場面」に出ています。</p></details>
+<details><summary>手から出したい</summary><p>選ぶ画面の下で、ボーンを「右手首」か「左手首」、置き方を「付ける」にして置きます。</p></details>
+<details><summary>変な所に出た</summary><p>区間を押して［位置調整］を押します。右の画面でボーン「場所」を動かし、MMD の［登録］を押します。</p></details>
+<details><summary>ずっと出たまま、消えない</summary><p>終わりのないエフェクトです。区間の右の端を引いて縮めると、そこで消えます。</p></details>
+<details><summary>もう 1 回出したい</summary><p>行の名前にマウスを乗せると、鉛筆が出ます。押してから、出したい所を横に引きます。</p></details>
+<details><summary>エフェクトを消したい</summary><p>左の名前を右クリックして、［「○○」を消す］を押します。</p></details>
+<details><summary>色や大きさを変えたい</summary><p>区間を押して［プレビュー詳細設定］を押します。動きを見ながら変えられます。</p></details>
+<details><summary>つまみを動かしたのに、元の値になった</summary><p>◆ が付いているつまみは、動かしただけでは決まりません。［登録］を押してください。</p></details>
+<details><summary>左に出る名前の見方が分からない</summary><p>仲間の名前と、選んだ種類の名前が出ます。たとえば「ときめき」を置くと「感情表現（ときめき）」です。同じ物を 2 つ置くと、後ろに 1・2 と番号が付きます。</p></details>
+<details><summary>区間を押しても、［登録］が押せない</summary><p>赤い線が、区間の外にあります。赤い線を区間の中へ動かすと、押せるようになります。</p></details>
+<details><summary>モデルと一緒に動かしたい</summary><p>置く時に、選ぶ画面の右下を「付ける」にして、モデルとボーンを選びます。くわしくは「<a href="#use-fx">エフェクト</a>」へ。</p></details>
+<details><summary>曲の途中で、大きさや色を変えたい</summary><p>赤い線を変えたい所に合わせて、つまみを動かし、［登録］を押します。くわしくは「<a href="#use-fx">エフェクト</a>」へ。</p></details>
+<details><summary>もらったファイル（.yuifx）の入れ方が分からない</summary><p>［＋ エフェクトを追加］で選ぶ画面を開き、その上にファイルを引いてきて離します。元のエフェクトの下に並びます。</p><img class="ui raw" src="img/mz_f5b.webp" width="800" height="543" alt="選ぶ画面に、もらった設定が並んだ所" loading="lazy"></details>
+</div>
+<h3 class="h3">モデルの見た目</h3>
+<div class="faq">
+<details><summary>服が、肌のように塗られる</summary><p>［Shader］のタブで［材質登録］を押して、その服を正しい分類に入れてください。設定は、モデルごとに覚えます。</p></details>
+<details><summary>［材質登録］が押せない</summary><p>先に、シェーダーを選びます。Idol Glossy の時は、材質が自動で決まるので使いません。</p></details>
+<details><summary>［変身（デコる）］が押せない</summary><p>2.5D Shader と、自分で追加したシェーダーでは使えません。Real Shader・Anime Shader・Idol Glossy のどれかに変えてください。</p></details>
+<details><summary>変身を取り込んだのに、出てこない</summary><p>［Effects］のタブの「人」に、変身の行があります。鉛筆を押して、変身させたい所を横に引きます。</p></details>
+<details><summary>MMD のままの見た目に戻したい</summary><p>［Shader］のタブで、シェーダーを「なし」にします。</p></details>
+<details><summary>シェーダーを変えたのに、なかなか変わらない</summary><p>はじめて使うシェーダーは、準備に時間がかかります。2.5D Shader は、頂点数が約 29 万のモデルで 40 秒ほどかかります。頂点数が多いほど、長くなります。左の名前とつまみが変わるまで、そのまま待ってください。</p></details>
+<details><summary>取り込んだ変身が、「何に変身しますか」に出ない</summary><p>右の画面の左上にマウスを乗せて、［MMD］を押してから［Yui］を押すと、出てきます。</p></details>
+</div>
+<h3 class="h3">明るさ・影</h3>
+<div class="faq">
+<details><summary>画面が暗い・まぶしい</summary><p>［Yui］のタブの「空間」で「露出」を動かします。</p></details>
+<details><summary>顔が暗い</summary><p>［Yui］のタブの「影」で「顔の影」を下げます。［Camera］のタブの「カメラの光」を上げる方法もあります。</p></details>
+<details><summary>つまみが多くて、何を触ればいいか分からない</summary><p>はじめは、何も触らなくて大丈夫です。直したい所がある時だけ、<a href="#use-yui">したい事から探す表</a>を見てください。</p></details>
+<details><summary>いろいろ動かして、分からなくなった</summary><p>［初期値にもどす］を押すと、今開いている組のつまみが、はじめの値になります。</p></details>
+<details><summary>遠くが、白くかすむ</summary><p>［Yui］のタブの「空間」で「空気遠近」を下げます。元の値にするなら［初期値にもどす］です。</p><div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/my_f0.webp" alt="50（はじめ）" loading="lazy"><figcaption>50（はじめ）</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_f1.webp" alt="100" loading="lazy"><figcaption>100</figcaption></figure></div></details>
+<details><summary>「ふちの光」を上げても、光らない</summary><p>光がモデルの後ろにある時に出ます。「空」の「太陽の向き」を動かして、太陽を後ろへ回してください。</p><div class="cmp big" style="--n:2"><figure style="aspect-ratio:558/658"><img src="img/my_r0.webp" alt="0" loading="lazy"><figcaption>0</figcaption></figure><figure style="aspect-ratio:558/658"><img src="img/my_r1.webp" alt="100" loading="lazy"><figcaption>100</figcaption></figure></div></details>
+<details><summary>「太陽の光の筋」「漂うちり」が見えない</summary><p>カメラを太陽の方へ向けると見えます。壁の前や、太陽を背にした向きでは、ほとんど見えません。</p></details>
+<details><summary>「にじみ」を上げても、変わらない</summary><p>光る物のまわりに出ます。ライトや光るエフェクトがない所では、変わりません。</p></details>
+<details><summary>「カメラの光」を上げても、顔が明るくならない</summary><p>モデルを、画面のまん中に入れてください。まん中から外れると、光が当たりません。</p></details>
+<details><summary>曲の途中で、明るさを変えたい</summary><p>［Yui］のタブの設定は、途中では変わりません。<a href="#use-sky">時刻と空</a>か<a href="#use-cam">カメラ</a>のつまみを動かして、［登録］を押してください。</p></details>
+</div>
+<h3 class="h3">セット・ステージ</h3>
+<div class="faq">
+<details><summary>ライブセットを置いたのに、光らない</summary><p>ライトは、はじめは消えています。行の名前にマウスを乗せて鉛筆を押し、光らせたい所を横に引きます。</p></details>
+<details><summary>光や映像の種類を変えたい</summary><p>区間に書いてある名前の字を押すと、一覧が出ます。区間の空いた所を押しても出ません。</p></details>
+<details><summary>光が、曲の拍とずれる</summary><p>「拍でドン」のような種類は、曲の速さに合わせます。区間を押して、「曲の速さ（BPM）」を曲と同じ数字にしてください。スクリーン・ビーム・レーザー・ペンライトは、別々に入れます。</p></details>
+<details><summary>マッピングで 1 か所だけ引いたら、ほかが暗くなった</summary><p>はじめは、自動のショーが流れています。どこかの行に 1 つでも引くと、自動のショーは止まり、引いた物だけになります。全部消すと、自動のショーに戻ります。</p></details>
+<details><summary>ステージを置いたのに、「まだ何も置いてありません」と出る</summary><p>右の画面にステージが見えていれば、置けています。ステージは、左の画面には出ません。</p></details>
+<details><summary>置いたステージを消したい</summary><p>MMD の「モデル操作」で、ステージの名前を選んで［削除］を押します。</p><img class="ui raw" src="img/mq_del.webp" width="146" height="162" alt="モデル操作で、エフェクト用ステージを選んだ所" loading="lazy"></details>
+</div>
+<h3 class="h3">そのほか</h3>
+<div class="faq">
+<details><summary>いつもの MMD の画面を使いたい</summary><p>右の画面の左上にマウスを乗せると、［MMD］［Yui］のボタンが出ます。［MMD］で MMD の画面、［Yui］で YuiFX の画面になります。</p></details>
+<details><summary>YuiShadow.x や YuiSky.x が入っている。消していい？</summary><p>消さないでください。Yui を動かすための物で、ひとつでも削除すると正常に動作しなくなります。重ね順（描画順）も、そのままにしてください。</p></details>
+<details><summary>重い</summary><p>［Yui］のタブの上で、画質を「軽量」にします。ライブセットは「エコ版」を選ぶと軽くなります。</p></details>
+<details><summary>前に保存した pmm を開いたら、エフェクトが消えていた</summary><p>MMD のフォルダの中の「YuiFX」にある「出力」を、消したり移したりしていないか見てください。置いたエフェクトは、ここに入っています。</p></details>
+<details><summary>知らないモデルが増えている。消していい？</summary><p>「YuiFX カメラ」「YuiFX 時間/空」は、つまみの値を覚えている物です。消さないでください。</p></details>
+<details><summary>間違えたので、前の状態に戻したい</summary><p>YuiFX には「元に戻す」がありません。大きく変える前に、［ファイル］→［名前を付けて保存］で、別の名前の pmm に残しておくと安心です。</p></details>
+<details><summary>MMD が動かなくなった</summary><p>「置きました」などの知らせが、後ろに隠れていないか見てください。［OK］を押すまで、MMD は動きません。</p></details>
+<details><summary>動画にしたい</summary><p>いつもの MMD と同じです。［ファイル］→［AVIファイルに出力］を使います。</p></details>
+<details><summary>赤い丸や、色の付いた線が画面に出る</summary><p>MMD の目印です。再生すると消えます。止めている時も線を消したいなら、右の画面の上の［座標軸］を押します。</p></details>
+<details><summary>pmm を渡したのに、相手の PC でエフェクトが出ない</summary><p>相手の MMD にも YuiFX が要ります。置いたエフェクトは、MMD のフォルダの中の「YuiFX」にある「出力」に入っているので、pmm だけでは出ません。</p></details>
+<details><summary>気に入った設定を残したい・人に渡したい</summary><p>「<a href="#use-yui">Yui（環境設定）</a>」と「<a href="#use-fx">エフェクト</a>」に、手順があります。</p></details>
+</div>
+<p class="more">YuiFX が動かない・メニューに出ない時は、<a href="#install">導入方法</a>の「動かない？と思ったら」へ。</p></article>
+</div></div></div></section>
+
+<section class="page pad" data-tab="show" id="show"><div class="in">
+<p class="tag">みせる</p><h1 class="pt">ライブ・ショーを作る</h1>
+<div class="chs">
+<p class="sub">ステージや照明が、1 回でまとめて入ります。ツールの中では「セット」という名前で並んでいます。<br>作りたい物を押してください。</p>
+<div class="stb"><button type="button" data-st="live" aria-pressed="true"><img src="set/live.jpg" alt=""><span>ライブ</span></button><button type="button" data-st="stu" aria-pressed="false"><img src="set/studio.jpg" alt=""><span>スタジオ</span></button><button type="button" data-st="dro" aria-pressed="false"><img src="set/drone.jpg" alt=""><span>ドローンショー</span></button><button type="button" data-st="map" aria-pressed="false"><img src="set/mapping.jpg" alt=""><span>マッピング</span></button></div>
+<section data-sp="live"><div class="sth" data-an="1"><img src="img/sh_live5.webp" alt="金と青のテープが飛ぶライブ会場で踊るミク"><div><h2>ライブ</h2><p class="hl">あなたの推しキャラで、最高のライブを作りましょう。</p><p class="hl2">タイムラインで簡単。あなたもライブ演出家に。</p></div></div>
+<h3 class="h3">遊び方</h3>
+<ol class="steps use">
+<li><div><h3>［＋ エフェクトを追加］→「セット」→［ライブ］を押す</h3><p>ステージ・照明・レーザー・ペンライト・スクリーンが、まとめて入ります。</p></div></li>
+<li><div><h3>［エコ版を置く］か［高性能版を置く］を押す</h3><p>パソコンのスペックに応じて選んでください。</p><p>「置きました」と出たら、［OK］を押します。</p></div><img class="ui" src="img/ms_l1b.webp" width="800" height="543" alt="ライブセットの画面" loading="lazy"></li>
+</ol>
+<h3 class="h3">タイムラインの使い方</h3><p class="sub">左の画面に、光の種類ごとの行が並びます。横が時間です。引いた所だけが光り、引いていない所は消えています。</p>
+<img class="ui raw" src="img/mt_l5.webp" width="466" height="416" alt="1 曲分を並べたタイムライン" loading="lazy">
+<ol class="steps use">
+<li class="wide"><div><h3>変えたい演出の行にある、鉛筆マークを押す</h3><p>行の名前にマウスを乗せると、鉛筆マークが出ます。</p><p>行は、次の物があります。押すと、選べる種類が出ます。</p><div class="rows"><details><summary><b>ライブスクリーン</b><span>後ろの大きな画面の映像</span></summary><dl><div><dt>光のトンネル</dt><dd>奥へ吸いこまれる</dd></div><div><dt>光の波</dt><dd>帯がうねる</dd></div><div><dt>光の輪</dt><dd>輪が広がる</dd></div><div><dt>星の海</dt><dd>静かな星空</dd></div><div><dt>光の雨</dt><dd>上から光が降る</dd></div><div><dt>音の棒</dt><dd>棒が上下する</dd></div><div><dt>ライトの扇</dt><dd>扇の光がふれる</dd></div><div><dt>炎</dt><dd>炎が上がる</dd></div><div><dt>花吹雪</dt><dd>花びらが舞う</dd></div><div><dt>光の玉のリレー</dt><dd>玉が画面を渡る</dd></div><div><dt>集まって爆発</dt><dd>集まってはじける</dd></div><div><dt>水が順にたまる</dt><dd>水が左から満ちる</dd></div><div><dt>三角の板</dt><dd>板が波のように光る</dd></div><div><dt>オーロラ</dt><dd>ゆっくり流れる光の幕</dd></div><div><dt>夕日と地平線</dt><dd>太陽と光の網</dd></div><div><dt>虹のトンネル</dt><dd>虹色の枠が飛んでくる</dd></div><div><dt>白い光</dt><dd>逆光で人が影になる</dd></div><div><dt>光の雨・細い線</dt><dd>細い光がすっと降る</dd></div><div><dt>自分の絵・1 枚ずつ</dt><dd>画面ごとに絵を映す</dd></div><div><dt>自分の絵・5 枚で 1 枚</dt><dd>5 枚をつないで大きく映す</dd></div><div><dt>自分の絵・順に出る</dt><dd>端から順に出て消える</dd></div><div><dt>虹のしま</dt><dd>パステルの虹ときらめき</dd></div><div><dt>星が広がる</dt><dd>星の形が外へ広がる</dd></div><div><dt>虹の光線のうず</dt><dd>虹色の光がうずを巻く</dd></div><div><dt>星のワイプ</dt><dd>星で次の色に切りかわる</dd></div><div><dt>市松と大きな星</dt><dd>回る市松と大きな星</dd></div></dl><p>自分の絵や動画も映せます。「自分の絵」の区間を押して、［絵を選ぶ］（PNG・JPG）か［動画を選ぶ］（AVI）でファイルを選びます。</p></details><details><summary><b>ビームライトの動き</b><span>太い光の筋が、どう動くか</span></summary><dl><div><dt>竜巻</dt><dd>モデルのまわりを回る</dd></div><div><dt>光の玉を追う</dt><dd>玉を一斉に追う</dd></div><div><dt>波</dt><dd>天井の光がうねる</dd></div><div><dt>花</dt><dd>集まって一気に開く</dd></div><div><dt>客席へ</dt><dd>客席へふって止まる</dd></div><div><dt>全体を照らす</dt><dd>ステージ全体に当たり、拍でふくらむ</dd></div><div><dt>左右かけ合い</dt><dd>左半分と右半分が拍ごとに交代</dd></div><div><dt>光が走る</dt><dd>光の列が手前と奥を行き来する</dd></div><div><dt>真ん中から広がる</dt><dd>まん中から外へ、拍ごとに広がる</dd></div><div><dt>自動</dt><dd>竜巻・玉・波・花・客席へ が 16 拍ごとに順に出る</dd></div></dl></details><details><summary><b>ビームライトの点滅</b><span>太い光の筋が、どう光るか</span></summary><dl><div><dt>ストロボ</dt><dd>全部が速く点滅</dd></div><div><dt>拍でドン</dt><dd>拍の頭だけ光る</dd></div><div><dt>流れる点灯</dt><dd>左から順に点く</dd></div><div><dt>バラバラ点滅</dt><dd>あちこちが光る</dd></div><div><dt>暗転</dt><dd>全部消える</dd></div><div><dt>客席を照らす</dt><dd>客席へ白く光る</dd></div></dl></details><details><summary><b>レーザー</b><span>細い光の線</span></summary><dl><div><dt>ゆっくり振る</dt><dd>扇がゆっくり左右に振れる</dd></div><div><dt>拍で光る</dt><dd>拍の頭で強く光る</dd></div><div><dt>順番に光る</dt><dd>線が 1 本ずつ順に光る</dd></div><div><dt>激しく</dt><dd>速く振れて、拍と順番で光る</dd></div><div><dt>客席へのびる</dt><dd>長い筋が、客席の上を越えて奥までのびる（止めたまま）</dd></div></dl></details><details><summary><b>ウォッシュライト</b><span>ステージ全体の色</span></summary><dl><div><dt>青</dt><dd>ステージ全体を青に染める</dd></div><div><dt>赤</dt><dd>ステージ全体を赤に染める</dd></div><div><dt>紫</dt><dd>ステージ全体を紫に染める</dd></div><div><dt>桃</dt><dd>ステージ全体を桃に染める</dd></div><div><dt>白</dt><dd>ステージ全体を白に染める</dd></div><div><dt>オレンジ</dt><dd>ステージ全体をオレンジに染める</dd></div><div><dt>緑</dt><dd>ステージ全体を緑に染める</dd></div><div><dt>水色</dt><dd>ステージ全体を水色に染める</dd></div></dl></details><details><summary><b>フォーカスライト</b><span>モデルに当たる光</span></summary><dl><div><dt>当てる</dt><dd>左右と正面の光が振り向いて当たる</dd></div><div><dt>さがして当てる</dt><dd>舞台をさがし回ってから当たる</dd></div><div><dt>さがすだけ</dt><dd>当たらずに舞台をさがし回る</dd></div><div><dt>交差して当てる</dt><dd>反対がわから横切って当たる</dd></div><div><dt>当ててゆらゆら</dt><dd>当たったあと小さくゆれる</dd></div><div><dt>拍で点滅</dt><dd>当たったまま拍に合わせて光る</dd></div></dl></details><details><summary><b>光る階段</b><span>階段の電球</span></summary><dl><div><dt>ぜんぶ点く</dt><dd>全部の段がいっしょに点く</dd></div><div><dt>下から順に</dt><dd>ブロックの頭から、下の段から順に点く</dd></div><div><dt>点滅</dt><dd>拍に合わせて光る</dd></div><div><dt>ちかちか流れる</dt><dd>光の波が横へ走り、粒がまたたく</dd></div><div><dt>中央から外へ</dt><dd>ほかは消えていて、電球が 1 個ずつ、まん中から左右へ点いて走る</dd></div></dl></details><details><summary><b>ペンライトの振り方</b><span>客席の動き</span></summary><dl><div><dt>左右</dt><dd>ゆったり左右に振る</dd></div><div><dt>突く</dt><dd>オイ！と突き上げる</dd></div><div><dt>ぐるぐる</dt><dd>頭の上で回す</dd></div><div><dt>掲げる</dt><dd>高く掲げて止める</dd></div><div><dt>波</dt><dd>端から端へ波が走る</dd></div></dl></details><details><summary><b>ペンライトの色</b><span>客席の色</span></summary><dl><div><dt>推し色</dt><dd>1 人ずつ好きな色</dd></div><div><dt>そろう</dt><dd>全員が同じ色にそろえる</dd></div><div><dt>広がる</dt><dd>会場がライトを操って、色を舞台から広げる</dd></div><div><dt>ブロック</dt><dd>会場が席のかたまりごとに色を変える</dd></div><div><dt>虹</dt><dd>会場がライトを操って、虹を客席に流す</dd></div><div><dt>うず</dt><dd>会場がライトを操って、うずを描く</dd></div></dl></details></div></div></li>
+<li><div><h3>光らせたい長さだけ、横に引く</h3><p>離すと、種類が並びます。押すと、その区間に名前が入ります。</p></div><img class="ui raw" src="img/mt_l0.webp" width="466" height="610" alt="ビームライトの動きの行を引いて、種類が並んだ所" loading="lazy"></li>
+<li><div><h3>ほかの行も、同じ時間に重ねる</h3><p>スクリーンとビームとレーザーのように、重ねるほど派手になります。</p></div></li>
+</ol>
+<p class="sub">行が隠れている時は、行の下の横線を下に引くと、全部見えます。</p>
+<h3 class="h3">曲の拍に合わせる</h3><p class="sub">「拍でドン」のような種類は、曲の速さに合わせて光ります。</p>
+<ol class="steps use">
+<li><div><h3>区間を押して、下の「曲に合わせる」を出す</h3><p>「曲の速さ（BPM）」に、曲の BPM を入れます。</p></div></li>
+<li><div><h3>「1 拍目のフレーム」を入れる</h3><p>曲の 1 拍目が鳴るフレームです。ずれている時は、ここで合わせます。</p></div><img class="ui raw" src="img/mt_l6.webp" width="466" height="174" alt="曲の速さと、1 拍目のフレームのつまみ" loading="lazy"></li>
+</ol>
+<p class="sub">ライブスクリーン・ビームライト・レーザー・ペンライトに、それぞれ入れます。</p>
+<h3 class="h3">直す</h3><p class="sub">引いた後でも、すぐ変えられます。</p>
+<ol class="steps use">
+<li><div><h3>種類を変える</h3><p>区間に書いてある名前の字を押すと、一覧がもう一度出ます。</p></div><img class="ui raw" src="img/mt_l1.webp" width="466" height="610" alt="花の字を押して、一覧が出た所" loading="lazy"></li>
+<li><div><h3>長さを変える・ずらす</h3><p>右の端を引くと長さが、まん中をつかんで横に引くと時間が変わります。</p></div><img class="ui raw" src="img/mt_l2.webp" width="466" height="610" alt="区間の右の端を引いて長くした所" loading="lazy"></li>
+<li><div><h3>色と明るさを変える</h3><p>区間を押すと、下につまみが出ます。ビームは「色 1」「色 2」「筋の明るさ」です。</p></div><img class="ui raw" src="img/mt_l3.webp" width="466" height="610" alt="ビームライトの区間のつまみ" loading="lazy"></li>
+<li><div><h3>途中で切る・消す</h3><p>区間を右クリックします。［ここで区切る］で 2 つに分かれ、［削除］で消えます。</p></div><img class="ui raw" src="img/mt_l4.webp" width="466" height="330" alt="右クリックのメニュー。削除と、ここで区切る" loading="lazy"></li>
+</ol>
+<h3 class="h3">銀テープと CO2 を足す</h3><p class="sub">この 2 つは、ライブのセットには入っていません。使いたい時は、別に置きます。</p>
+<ol class="steps use">
+<li class="wide"><div><h3>［＋ エフェクトを追加］→「ライブ」から選んで、［置く］を押す</h3><p>銀テープは「金銀テープ砲」、CO2 は「CO2噴射装置」です。</p></div></li>
+<li class="wide"><div><h3>出したい時間に合わせる</h3><p>タイムラインに行が増えます。区間のまん中をつかんで、横に動かします。</p></div></li>
+</ol>
+<h3 class="h3">1 曲を作ってみる</h3><p class="sub">静か → 盛り上げ → サビ → 終わり、と行を増やしていきます。</p>
+
+<dl class="want"><div><dt>1 静か</dt><dd>スクリーン「星の海」、ウォッシュライト「青」、フォーカスライト「当てる」、ペンライト「左右」「そろう」</dd></div><div><dt>2 盛り上げ</dt><dd>スクリーン「光の波」、ビームの動き「真ん中から広がる」、レーザー「ゆっくり振る」、ウォッシュライト「紫」、光る階段「下から順に」</dd></div><div><dt>3 サビ</dt><dd>スクリーン「虹のトンネル」、ビームの動き「花」、ビームの点滅「拍でドン」、レーザー「激しく」、ウォッシュライト「桃」、光る階段「点滅」、ペンライト「ぐるぐる」「虹」</dd></div><div><dt>4 終わり</dt><dd>ウォッシュライト「水色」だけを残す</dd></div></dl>
+</section>
+<section data-sp="stu" hidden><div class="sth" data-an="stu"><img src="img/sh_stu6.webp" alt="図書館・夜の高速道路・駐車場・白いスタジオの 4 つのステージで踊るミク"><div><h2>スタジオ</h2><p class="hl">MV の収録のように、曲の途中でステージが切り替わります。</p><p class="hl2">ステージの動きは自動。切り替えも秒数を入れるだけ。</p></div><ol class="seq"><li><u><b>1</b><s>st<cite>STAGE</cite></s></u><em>円柱の図書館</em><small><i>10</i>秒</small></li><li><u><b>2</b><s>nd<cite>STAGE</cite></s></u><em>夜の高速道路</em><small><i>30</i>秒</small></li><li><u><b>3</b><s>rd<cite>STAGE</cite></s></u><em>駐車場</em><small><i>20</i>秒</small></li><li><u><b class="f">Final</b><cite>STAGE</cite></u><em>スタジオ</em><small>曲の最後まで</small></li></ol></div>
+<div class="bnd b1"><h3>ステージは、増やせます。</h3><div>
+<a href="#stage"><img src="img/pack1_03.webp" alt="空へのエレベーターのステージ"><span><b>追加パックで増やす</b>新しいステージが 10 種類。ZIP を入れるだけです。</span></a>
+<a href="#make-stage"><img src="img/own_1.jpg" alt="真夜中のコインランドリーのステージ"><i><u>推奨：Claude Code＋Blender</u></i><span><b>自分で作る</b>設計図をダウンロードして、AI に希望のステージを伝えます。</span></a></div></div>
+<h3 class="h3">遊び方</h3>
+<ol class="steps use">
+<li><div><h3>［＋ エフェクトを追加］→「セット」→［スタジオ］を押す</h3><p>［ステージを選ぶ］を押すと、ステージが並んだ画面が開きます。</p></div><img class="ui" src="img/ms_s1b.webp" width="800" height="543" alt="スタジオセットの画面" loading="lazy"></li>
+<li><div><h3>出したい順に、ステージを押す</h3><p>5 つまで選べます。もう一度押すと外れます。</p><p>選択したステージが、下の欄に並びます。フレーム数もしくは秒数を入力します。入れた時間で次のステージに切り替わり、最後のステージは曲の終わりまで続きます。</p></div><img class="ui" src="img/ms_s2b.webp" width="919" height="700" alt="3 つのステージに番号が付き、下に順番と秒数が並んだ所" loading="lazy"></li>
+<li><div><h3>［この内容で置く］を押す</h3><p>置き終わったら、モデル・モーション・曲を入れて、再生します。</p></div></li>
+</ol>
+<h3 class="h3">指定した秒数で、ステージが変わります</h3>
+<div class="cmp big" style="--n:4"><figure style="aspect-ratio:1168/658"><img src="img/ms_s3.webp" width="1168" height="658" alt="白いスタジオに立つミク" loading="lazy"><figcaption>1 スタジオ</figcaption></figure><figure style="aspect-ratio:1168/658"><img src="img/ms_s4.webp" width="1168" height="658" alt="壁や床が鳥の形になって飛んでいく中のミク" loading="lazy"><figcaption>切り替わる所</figcaption></figure><figure style="aspect-ratio:1168/658"><img src="img/ms_s5.webp" width="1168" height="658" alt="観覧車とメリーゴーラウンドの前のミク" loading="lazy"><figcaption>2 夜の遊園地</figcaption></figure><figure style="aspect-ratio:1168/658"><img src="img/ms_s6.webp" width="1168" height="658" alt="ランタンが並ぶ水の都のミク" loading="lazy"><figcaption>3 水の都のランタン祭り</figcaption></figure></div>
+<h3 class="h3">切り替わる所を変える</h3><p class="sub">「切り替わり」の行の、区間の境目をつかんで横に引きます。引いた後に、上に出る［この長さで置き直す］を押すと、ステージに反映されます。サビに合わせたい時に使います。</p>
+<img class="ui raw" src="img/ms_s7.webp" width="466" height="190" alt="切り替わりの行に、3 つのステージの区間が並んだ所" loading="lazy"><p class="sub">顔が暗い時は、［Camera］のタブの「カメラの光」と「光の大きさ」を上げます。</p>
+
+</section>
+<section data-sp="dro" hidden><div class="sth" data-an="dro"><img src="img/sh_dro3.webp" alt="星空に、ミクの絵と「初音ミク」の文字がドローンの光で浮かび、それをミクが見上げている所"><div><h2>ドローンショー</h2><p class="hl">夜空いっぱいに、あなただけのドローンショーを。</p><p class="hl2">自分の描いた絵も、モデルも、AI に頼んだ形も、ドローンで夜空へ。</p></div></div>
+<h3 class="h3">遊び方</h3>
+<ol class="steps use">
+<li><div><h3>［＋ エフェクトを追加］→「セット」→［ドローンショー］を押す</h3><p>［セットを置く］を押すと、夜の水辺とドローンが入ります。</p><p>「置きました」と出たら、［OK］を押します。再生すると、惑星・ハート・蝶・花・文字の順に浮かびます。</p></div><img class="ui" src="img/ms_d1b.webp" width="800" height="543" alt="ドローンショーセットの画面" loading="lazy"></li>
+</ol>
+<h3 class="h3">ショー全体を決める</h3>
+<ol class="steps use">
+<li><div><h3>「ドローンショー」の行を押して、［プレビュー詳細設定］を押す</h3><p>ショーを作る画面が開きます。下の［＋ 形を選ぶ］で、浮かべる形を順番に並べます。</p></div><img class="ui" src="img/dr_show.webp" width="1250" height="878" alt="ドローンショーを作る画面。金魚やハートや蝶が順番に並んでいる" loading="lazy"></li>
+<li><div><h3>右上の［ショー全体の設定］を押す</h3><dl class="dset"><dt>空間の距離感</dt><dd>近くで見上げる＝目の前の空いっぱい。ふつう＝空の高い所に、全体が見える大きさ。遠くの夜景＝遠くの空に小さく。</dd><dt>台数</dt><dd>ドローンの数です。多いほど、形が細かくなります。</dd><dt>明るさ・光の大きさ・にじみ</dt><dd>ドローンの光の見え方です。</dd><dt>地上を照らす</dt><dd>空の光が、下をうっすら照らします。</dd><dt>始まりのフレーム</dt><dd>ショーが始まるフレームです。曲に合わせる時に使います。</dd></dl></div><img class="ui" src="img/dr_all.webp" width="1250" height="673" alt="ショー全体の設定。距離感・台数・明るさなどのつまみが並んでいる" loading="lazy"></li>
+</ol>
+<h3 class="h3" id="dro-ai">ほしい形を、AI に作ってもらう</h3>
+<p class="sub">作りたい形を AI に言葉で伝えるだけで、ドローンの形が作れます。</p>
+<div class="down"><div><img src="img/dr_ai1.webp" alt="［設計図をコピー］のボタンがある画面" loading="lazy"><b>① 設計図をコピーする</b><p>再生の横の［AI に作ってもらう］を押して、［設計図をコピー］を押します。</p></div><div><img src="img/dr_ai2.webp" alt="設計図を貼って金魚を頼むと、コードが返ってくる会話" loading="lazy"><b>② AI に頼む</b><p>ふだん使っている AI に貼って、作りたい形を伝えます。コードが返ってきます。</p></div><div><img src="img/dr_ai3.webp" alt="コードを貼った画面" loading="lazy"><b>③ コードを貼る</b><p>返ってきたコードを下の欄に貼って、［形を足す］を押します。</p></div><div><img src="img/dr_ai4.webp" alt="ドローンの光でできた金魚" loading="lazy"><b>④ 夜空に浮かぶ</b><p>［この設定にする］を押すと、MMD の夜空に出ます。</p></div></div>
+<p class="sub">足した形は、形の一覧で右クリックすると消せます。</p>
+<h3 class="h3">自分の絵を、ドローンにする</h3>
+<div class="down"><div><img src="img/md_draw.webp" alt="点で描いたネコの顔" loading="lazy"><b>自分で描く</b><p>ペンで線を描きます。「面をぬる」で囲むと、中にも光が並びます。</p></div><div><img src="img/md_line.webp" alt="左上のイラストが、光の点の線画になった所" loading="lazy"><b>線画を読みこむ</b><p>イラストの PNG か JPG を選ぶと、線に沿って光が並びます。色をぬった絵でも、輪かく線があれば使えます。</p><small>イラスト：<a href="https://commons.nicovideo.jp/works/nc179499" target="_blank" rel="noopener">dA(でぃーえー) さん（ニコニ・コモンズ nc179499）</a></small></div><div><img src="img/md_photo.webp" alt="うすく出した絵の上から、光の点でなぞった所" loading="lazy"><b>写真をなぞる</b><p>写真がうすく出るので、上から線を描きます。写真はショーには出ません。</p></div><div><img src="img/md_model.webp" alt="夜空に、ドローンの光で浮かんだ初音ミクのモデル" loading="lazy"><b>MMD のモデル</b><p>手持ちのモデルが、そのままドローンになります。ポーズも付けられます。</p></div></div>
+<ol class="steps use">
+<li><div><h3>［＋ 形を選ぶ］を押して、描き方を選ぶ</h3><p>「自分で描く」「線画を読みこむ」「写真をなぞる」から選びます。描く画面が開きます。線画と写真は、ファイルを選びます。</p></div></li>
+<li><div><h3>描けたら、［できた］を押す</h3><p>［＋ コマを足す］を押して、動く所だけを描きかえると、絵が動きます。</p></div></li>
+<li><div><h3>［この設定にする］を押す</h3><p>MMD の夜空に出ます。</p></div></li>
+</ol>
+<h3 class="h3" id="dro-model">モデルを、ドローンにする</h3>
+<ol class="steps use">
+<li><div><h3>［MMD モデルを読み込む］を押して、［フォルダを選ぶ］を押す</h3><p>モデル（.pmx か .pmd）が入っているフォルダを選びます。顔や服の絵も、一緒に読みこみます。</p></div><img class="ui" src="img/dr_mdl.webp" width="466" height="220" alt="MMD モデルを読み込む、の案内" loading="lazy"></li>
+<li><div><h3>確認が出たら、［アップロード］を押す</h3><p>「このサイトに ○ 個のファイルをアップロードしますか？」と出ます。押して大丈夫です。</p><p>モデルは、ネットには送りません。選んだフォルダを、あなたのパソコンの中で YuiFX が読むだけです。</p></div><img class="ui" src="img/md_up.webp" width="916" height="284" alt="ファイルをアップロードしますか、と出た確認の画面" loading="lazy"></li>
+<li><div><h3>右のつまみで、見え方を決める</h3><dl class="dset"><dt>モデルとポーズ</dt><dd>ポーズは、MMD の「ポーズデータ保存」で作ったファイル（.vpd）を選びます。</dd><dt>見せる所</dt><dd>全身・上半身・顔から選びます。顔がいちばん、目や口がはっきり見えます。</dd><dt>表情・目線</dt><dd>目・口・眉の表情と、見る向きを変えます。モデルに入っている物だけが出ます。</dd><dt>線の多さ</dt><dd>多いほど、服のもようや髪のすじまで線になります。</dd><dt>面のうすい点</dt><dd>線の間に、うすい点を足します。</dd><dt>点の間かく</dt><dd>広いほど、点が 1 つずつ見えます。せまいほど細かく見えて、使う台数が増えます。</dd><dt>見せる秒</dt><dd>その形が夜空に出ている秒数です。</dd><dt>回る大きさ</dt><dd>ゆっくり回る量です。0 で止まります。</dd></dl></div></li>
+<li><div><h3>［この設定にする］を押す</h3><p>MMD の夜空に、モデルが浮かびます。</p></div></li>
+</ol>
+<h3 class="h3">好きな形を選ぶ</h3>
+<ol class="steps use">
+<li><div><h3>［＋ 形を選ぶ］を押す</h3><p>ミクたちや、桜の木、雪の結晶など、はじめから入っている形が選べます。</p></div><img class="ui" src="img/dr_list.webp" width="586" height="621" alt="形を選ぶ一覧" loading="lazy"></li>
+<li><div><h3>色や大きさを決めて、［この設定にする］を押す</h3><p>ここでは「ちびミク」を選びました。右のつまみで、見せる秒・大きさ・色が変わります。</p></div><img class="ui" src="img/dr_chibi.webp" width="1250" height="878" alt="ちびミクを選んだ所" loading="lazy"></li>
+</ol>
+</section>
+<section data-sp="map" hidden><div class="sth" data-an="map"><img src="img/sh_map3.webp" alt="左は光の映像が映る町と塔、右は塔の上に立つミクの後ろ姿"><div><h2>マッピング</h2><p class="hl">街じゅうの建物を、光のショーに変えましょう。</p><p class="hl2">建物がスクリーンに、花火はあなたの合図で。</p></div></div>
+<h3 class="h3">遊び方</h3>
+<ol class="steps use">
+<li><div><h3>［＋ エフェクトを追加］→「セット」→［マッピング］を押す</h3><p>［セットを置く］を押すと、港の町と、塔のステージが入ります。</p><p>「置きました」と出たら、［OK］を押します。</p></div><img class="ui" src="img/ms_m1b.webp" width="800" height="543" alt="プロジェクションマッピングセットの画面" loading="lazy"></li>
+<li><div><h3>モデル・モーション・曲を入れて、再生する</h3><p>置いた直後は町が真っ暗ですが、再生するとショーが始まります。</p></div></li>
+</ol>
+<div class="cmp big" style="--n:3"><figure style="aspect-ratio:1168/658"><img src="img/ms_m2.webp" width="1168" height="658" alt="白と青の映像が町に映った所" loading="lazy"><figcaption>20 秒のあたり</figcaption></figure><figure style="aspect-ratio:1168/658"><img src="img/ms_m3.webp" width="1168" height="658" alt="色とりどりの光の線が町をなぞった所" loading="lazy"><figcaption>43 秒のあたり</figcaption></figure><figure style="aspect-ratio:1168/658"><img src="img/ms_m4.webp" width="1168" height="658" alt="塔のステージと町を上から見た所" loading="lazy"><figcaption>高い所から</figcaption></figure></div>
+<h3 class="h3">タイムラインで、自分のショーを作る</h3><p class="sub">映像・花火・噴水などの行が 12 本あります。横が時間です。</p>
+<img class="ui raw" src="img/mt_m5.webp" width="466" height="498" alt="1 曲分を並べたタイムライン" loading="lazy">
+<ol class="steps use">
+<li class="wide"><div><h3>変えたい演出の行にある、鉛筆マークを押す</h3><p>行の名前にマウスを乗せると、鉛筆マークが出ます。</p><p>行は、次の物があります。押すと、選べる種類が出ます。</p><p class="grp">町に映す映像</p><div class="rows"><details><summary><b>マッピング</b><span>町の建物に映る映像</span></summary><dl><div><dt>線が走る</dt><dd>建物のふちを光の線が走る</dd></div><div><dt>灯りが回る</dt><dd>灯りが壁を照らして回る</dd></div><div><dt>箱が動く</dt><dd>壁が箱になって出入りする</dd></div><div><dt>奥へ開く</dt><dd>壁が奥へ開く</dd></div><div><dt>色が流れる</dt><dd>色が町じゅうを流れる</dd></div><div><dt>面が光る</dt><dd>面ごとに光が切りかわる</dd></div><div><dt>フィナーレ</dt><dd>全部が光って花火が上がる</dd></div><div><dt>自分の動画</dt><dd>自分の絵か動画を映す</dd></div><div><dt>窓あかり</dt><dd>窓の明かりが 1 つずつともる</dd></div><div><dt>崩れる</dt><dd>壁がれんがに割れて落ち、また組み上がる</dd></div><div><dt>水に沈む</dt><dd>下から水が満ちて、光の網がゆれる</dd></div><div><dt>凍る</dt><dd>霜が広がり、氷でおおわれる</dd></div><div><dt>炎</dt><dd>下から燃え上がり、火の粉が舞う</dd></div><div><dt>つた</dt><dd>つたが壁をのぼり、花が咲く</dd></div><div><dt>ステンドグラス</dt><dd>壁が色ガラスになり、後ろから光がさす</dd></div><div><dt>金ぱく</dt><dd>金がはがれ、下から別の色が出る</dd></div><div><dt>星空</dt><dd>建物が透けて、宇宙が見える</dd></div><div><dt>歯車</dt><dd>壁の中で大きな歯車が回る</dd></div><div><dt>音の波</dt><dd>光の柱が、音の棒グラフのように上下する</dd></div><div><dt>桜ふぶき</dt><dd>花びらが流れ、下に積もる</dd></div></dl><p>自分の絵や動画も映せます。「自分の動画」の区間を押して、［絵を選ぶ］か［動画を選ぶ］でファイルを選びます。</p></details></div><p class="grp">塔の演出</p><div class="rows"><details><summary><b>円の動き</b><span>塔のまわりの 2 つの光る輪</span></summary><dl><div><dt>上下に動く</dt><dd>2 つの輪が上下に動く</dd></div><div><dt>交わる</dt><dd>2 つの輪がかたむいて交わる</dd></div><div><dt>かたむいて回る</dt><dd>2 つの輪がそろってかたむいて回る</dd></div><div><dt>上で止まる</dt><dd>舞台のすぐ下で止まる</dd></div><div><dt>下で止まる</dt><dd>水の近くで止まる</dd></div></dl></details><details><summary><b>塔のライト</b><span>塔から出る太い光</span></summary><dl><div><dt>下へ照らす</dt><dd>舞台のふちから下を照らす</dd></div><div><dt>上へ開く</dt><dd>光が上へ開く</dd></div><div><dt>外へ広がる</dt><dd>輪から外へ広がる</dd></div><div><dt>回る</dt><dd>そろって回る</dd></div><div><dt>ばらばらに動く</dt><dd>1 本ずつちがう向きに動く</dd></div></dl></details><details><summary><b>塔の花火</b><span>塔のまわりの花火</span></summary><dl><div><dt>円に順番</dt><dd>塔のまわりから 1 本ずつ順番に</dd></div><div><dt>全部いっせい</dt><dd>塔のまわりから 30 本いっせいに</dd></div><div><dt>青い煙の柱</dt><dd>煙が柱のように残る</dd></div><div><dt>横へいっせい</dt><dd>皿の横から外へ、同時に飛んで開く</dd></div><div><dt>横へぐるっと</dt><dd>皿の横から、回るように順番に出る</dd></div><div><dt>横から滝</dt><dd>皿のふちから、火花が滝のように流れ落ちる</dd></div></dl></details><details><summary><b>噴き出す火花</b><span>輪や塔から出る火花</span></summary><dl><div><dt>輪から外へ</dt><dd>輪から外へ飛び散る</dd></div><div><dt>塔のまわりから上へ</dt><dd>塔を包むように噴き上がる</dd></div><div><dt>両方</dt><dd>輪からと、下からの両方</dd></div></dl></details><details><summary><b>噴水</b><span>塔のまわりの水</span></summary><dl><div><dt>低い</dt><dd>低く静かに</dd></div><div><dt>高い</dt><dd>高く上がる</dd></div><div><dt>波のように順番</dt><dd>高さが波のように回る</dd></div><div><dt>拍で上がる</dt><dd>拍のたびに高くなる</dd></div></dl></details><details><summary><b>塔の電飾</b><span>舞台のふちの電球</span></summary><dl><div><dt>流れる</dt><dd>光がふちを流れる</dd></div><div><dt>ずっと光る</dt><dd>同じ明るさで光る</dd></div><div><dt>拍で点めつ</dt><dd>1 つおきに入れかわる</dd></div><div><dt>きらきら</dt><dd>あちこちが光る</dd></div></dl></details><details><summary><b>塔の画面</b><span>塔についた画面</span></summary><dl><div><dt>もようが流れる</dt><dd>色のもようがゆっくり流れる</dd></div><div><dt>光が降る</dt><dd>光の線が上から降る</dd></div><div><dt>音の棒</dt><dd>拍に合わせて棒がのびる</dd></div><div><dt>輪が広がる</dt><dd>まん中から光の輪が広がる</dd></div><div><dt>四角が点めつ</dt><dd>拍ごとに四角が入れかわる</dd></div><div><dt>自分の絵か動画</dt><dd>マッピングの「自分の動画」と同じ物を映す</dd></div></dl></details></div><p class="grp">町と空・踊る人</p><div class="rows"><details><summary><b>町のライト</b><span>町から空へ出る光とレーザー</span></summary><dl><div><dt>屋根の光</dt><dd>屋根の上から空を照らす</dd></div><div><dt>水ぎわのレーザー</dt><dd>水ぎわから細いレーザー</dd></div><div><dt>空のレーザー</dt><dd>空を横切る光の面</dd></div><div><dt>全部</dt><dd>3 つとも</dd></div></dl></details><details><summary><b>外周の打ち上げ花火</b><span>町のまわりから上がる花火</span></summary><dl><div><dt>四方から</dt><dd>町の四方から塔へ向けて</dd></div><div><dt>左右交互</dt><dd>左と右から交互に</dd></div><div><dt>塔を越える</dt><dd>外周から 1 発、塔の真上を越えて反対側へ。跡がしだれる</dd></div></dl></details><details><summary><b>ライトの点き方</b><span>塔と町のライトの点滅</span></summary><dl><div><dt>ストロボ</dt><dd>塔と町のライトが速く点滅</dd></div><div><dt>拍でドン</dt><dd>拍の頭だけ光る</dd></div><div><dt>流れる点灯</dt><dd>順番に点く</dd></div><div><dt>バラバラ点滅</dt><dd>あちこちが光る</dd></div><div><dt>暗転</dt><dd>ライトが全部消える</dd></div></dl></details><details><summary><b>踊る人のライト</b><span>モデルに当たる光</span></summary><dl><div><dt>ずっと点ける</dt><dd>踊る人の顔と体を正面から照らす</dd></div><div><dt>ゆっくり点く</dt><dd>2 秒かけて明るくなる</dd></div><div><dt>拍で点く</dt><dd>拍の頭で明るくなる</dd></div><div><dt>消す</dt><dd>町と塔の光だけになる</dd></div></dl></details></div></div></li>
+<li><div><h3>光らせたい長さだけ、横に引く</h3><p>離すと、種類が並びます。押すと、その区間に名前が入ります。</p></div><img class="ui raw" src="img/mt_m0.webp" width="466" height="610" alt="塔の花火の行を引いて、種類が並んだ所" loading="lazy"></li>
+<li><div><h3>ほかの行も、同じ時間に重ねる</h3><p>サビには、花火・火花・ライトを重ねます。</p></div></li>
+</ol>
+<p class="sub">何も置かなければ、おまかせのショーが流れます。1 つでも置くと、置いたものだけが流れます。行が隠れている時は、行の下の横線を下に引きます。</p>
+<h3 class="h3">直す</h3><p class="sub">引いた後でも、すぐ変えられます。</p>
+<ol class="steps use">
+<li><div><h3>種類を変える</h3><p>区間に書いてある名前の字を押すと、一覧がもう一度出ます。</p></div><img class="ui raw" src="img/mt_m1.webp" width="466" height="610" alt="花火の名前の字を押して、一覧が出た所" loading="lazy"></li>
+<li><div><h3>長さを変える・ずらす</h3><p>右の端を引くと長さが、まん中をつかんで横に引くと時間が変わります。</p></div><img class="ui raw" src="img/mt_m2.webp" width="466" height="610" alt="噴き出す火花の区間を、後ろにずらした所" loading="lazy"></li>
+<li><div><h3>高さ・間かく・色を変える</h3><p>区間を押すと、下につまみが出ます。花火は「高さ」「打つ間かく（秒）」「色」です。間かくを短くすると、続けて上がります。</p></div><img class="ui raw" src="img/mt_m3.webp" width="466" height="610" alt="塔の花火のつまみ" loading="lazy"></li>
+<li><div><h3>途中で切る・消す</h3><p>区間を右クリックします。［ここで区切る］で 2 つに分かれ、［削除］で消えます。</p></div></li>
+</ol>
+</section>
+<h3 class="h3">ほかの物も見る</h3>
+<div class="stb b"><button type="button" data-st="live" aria-pressed="true"><img src="set/live.jpg" alt=""><span>ライブ</span></button><button type="button" data-st="stu" aria-pressed="false"><img src="set/studio.jpg" alt=""><span>スタジオ</span></button><button type="button" data-st="dro" aria-pressed="false"><img src="set/drone.jpg" alt=""><span>ドローンショー</span></button><button type="button" data-st="map" aria-pressed="false"><img src="set/mapping.jpg" alt=""><span>マッピング</span></button></div>
+<p class="nx"><a href="#use">ほかの使い方は、操作方法へ →</a></p></div></div></section>
+
+<section class="page pad" data-tab="stage" id="stage"><div class="in">
+<p class="tag">ふやす</p><h1 class="pt">スタジオセットのステージを、増やせます。</h1>
+<p class="sub">「スタジオセット」は、曲の途中でステージが切り替わるセットです。追加パックを入れると、選べるステージが増えます。</p>
+<p class="sub"><a href="#make-stage">ステージを自分で作ることもできます →</a></p>
+<div class="pk"><div><h2 class="h">追加ステージ1</h2><p class="sub">10 種類・約 71 MB</p></div><a class="btn" href="https://github.com/yuifx-world/YuiFX/releases/download/stagepack1/YuiFX_StagePack1.zip">ダウンロード</a></div>
+<div class="stg">
+<figure><img src="img/pack1_01.webp" width="560" height="310" alt="紅葉の庭のステージ"><figcaption>紅葉の庭</figcaption></figure>
+<figure><img src="img/pack1_02.webp" width="560" height="310" alt="夜の新宿駅のステージ"><figcaption>夜の新宿駅</figcaption></figure>
+<figure><img src="img/pack1_03.webp" width="560" height="310" alt="空へのエレベーターのステージ"><figcaption>空へのエレベーター</figcaption></figure>
+<figure><img src="img/pack1_04.webp" width="560" height="310" alt="夕やけの時計塔のステージ"><figcaption>夕やけの時計塔</figcaption></figure>
+<figure><img src="img/pack1_05.webp" width="560" height="310" alt="さかさまの階段のステージ"><figcaption>さかさまの階段</figcaption></figure>
+<figure><img src="img/pack1_06.webp" width="560" height="310" alt="ハートの空間のステージ"><figcaption>ハートの空間</figcaption></figure>
+<figure><img src="img/pack1_07.webp" width="560" height="310" alt="ピアノの空間のステージ"><figcaption>ピアノの空間</figcaption></figure>
+<figure><img src="img/pack1_08.webp" width="560" height="310" alt="扇と折り紙のステージ"><figcaption>扇と折り紙</figcaption></figure>
+<figure><img src="img/pack1_09.webp" width="560" height="310" alt="無限の額縁のステージ"><figcaption>無限の額縁</figcaption></figure>
+<figure><img src="img/pack1_10.webp" width="560" height="310" alt="なつかしの98のステージ"><figcaption>なつかしの98</figcaption></figure>
+</div>
+<h2 class="h mt">入れ方</h2>
+<ol class="steps">
+<li><div><h3>ZIP をダウンロードする</h3><p>展開はしないで、ZIP のまま使います。</p></div></li>
+<li><div><h3>［＋ ステージを追加］から ZIP を入れる</h3><p>［＋ エフェクトを追加］を押して、「セット」の「スタジオ」で［ステージを選ぶ］を押します。開いた画面の［＋ ステージを追加］を押して、出てきた画面に ZIP を入れます。</p></div></li>
+<li><div><h3>ステージを選んで置く</h3><p>増えたステージには「追加しました」と付きます。使うステージを、曲の中で出てくる順に押して、［この内容で置く］を押します。</p></div></li>
+</ol>
+<p class="sub"><a href="#show-stu">スタジオの使い方を見る →</a></p>
+<section class="own"><div><h2>ステージを、<br>自分で作る。</h2><p>行きたい場所を、言葉で AI に伝えます。AI が Blender で形を作り、YuiFX で使えるステージに仕上げます。</p><p>ステージ作りには、PC の中で作業できる AI（Claude Code・Codex など）が必要です。</p><a class="btn" href="#make-stage">作ってみる</a></div>
+<figure><img src="img/own_1.jpg" width="892" height="494" alt="赤いネオンと乾燥機が並ぶ、真夜中のコインランドリーのステージ" loading="lazy"><figcaption>Claude が作った「真夜中のコインランドリー」</figcaption></figure></section>
+</div></section>
+
+<section class="page pad" data-tab="make" id="make"><div class="in">
+<p class="tag">つくる</p><h1 class="pt">ほしいものを、あなたが言葉で作る</h1>
+<p class="sub">プログラムを書けなくても作れます。書くのは、作りたい物の説明だけです。まず、何を作るかを選んでください。</p>
+<nav class="kx" aria-label="作る物を選ぶ"><div><a href="#make-fx"><img src="img/kd4_fx.webp" style="object-position:36% 0" alt=""><span><b>エフェクト</b><i>炎・光・煙など</i></span></a><a href="#make-hen"><img src="img/kd5_hen.webp" style="object-position:50% 0" alt=""><span><b>変身</b><i>服の色や模様を変える</i></span></a><a href="#make-mat"><img src="img/kd_mat3.webp" style="object-position:52% 0" alt=""><span><b>身にまとう</b><i>光や花びらを、体にまとう</i></span></a><a href="#make-kie"><img src="img/kd4_kie.webp" style="object-position:28% 0" alt=""><span><b>消える</b><i>燃えて、泡になって消える</i></span></a><a href="#make-sha"><img src="img/kd4_sha.webp" style="object-position:49% 0" alt=""><span><b>シェーダー</b><i>モデルの塗り方を変える</i></span></a><a href="#make-stage"><img src="img/kd_stage.webp" alt=""><span><b>ステージ</b><i>自分だけの場所を作る</i></span></a></div><a class="adv" href="#make-adv"><span class="tx"><b>上級者向け</b><i>もっと自由度高く作りたい人へ。自分の MME やシェーダーも、そのまま持ち込めます。</i></span><u>見る →</u></a></nav>
+<article class="kd" data-kd="fx"><p class="kt">MMD でよく見るエフェクトを作る</p><div class="made"><div><h2 class="easy">設計図を渡すと、AI が質問してくれます。<br>あとは、答えるだけです。</h2><p class="ai">Gemini・ChatGPT・Copilot（推奨：Claude・Codex）</p><ol class="chat"><li class="you"><a class="file" href="YuiFX_エフェクトの設計図.txt" download><small>TXT</small>YuiFX_<wbr>エフェクトの設計図</a><div>よんで</div></li><li class="ai2">読みました。YuiFX のエフェクトの設計図ですね。何を作りますか？<br>下のテンプレートに書いて、送ってください。<br><br>① どんなエフェクトを作りたいか<br>（何が・どんな形で・どう動いて・どう消えるか。色、大きさ、出る場所も書くと、思った絵に近づきます）<br><br>② どんな設定（調整する項目）を付けるか<br>（例：色・大きさ・長さ・数・速さ・明るさ。ここに書いた物を付けます）</li><li class="you"><div>① 手のひらから炎が前へ勢いよく噴き出す。根元は白く、先へ行くほど赤くなって、黒い煙に変わって消える。長さは人の背丈くらい。<br>② 炎の色・長さ・太さ・火の粉の数</div></li></ol><p class="note">やりとりの例です。返ってくる文は、AI によって少し変わることがあります。</p></div><figure class="shot"><span>絵を用意しています</span><img src="img/ai_fire_mmd.jpg" alt="MMD の中で、Gemini が作った火炎放射が森を照らしている画面" onerror="this.remove()"><figcaption>MMD に置いた所</figcaption></figure></div>
+<h2 class="h mt">作り方</h2>
+<ol class="steps use mk">
+<li class="wide"><div><h3>設計図をダウンロードする</h3><p>YuiFX のエフェクトの作り方を、AI に教えるための文章です。自分で読む必要はありません。</p><p class="dl"><a class="btn s" href="YuiFX_エフェクトの設計図.txt" download>設計図をダウンロード</a></p></div></li>
+<li class="wide"><div><h3>設計図を AI に渡す</h3><p class="aih">動作確認済みの AI</p><p class="ais"><span class="ok">Claude<em>推奨</em></span><span class="ok">Codex<em>推奨</em></span><span>Gemini</span><span>ChatGPT</span><span>Copilot</span></p><p>使いたい AI に設計図のファイルを入れて、「これ読んで」と送ります。すると、AI の方から「何を作るか」を聞いてきます。</p></div></li>
+<li class="wide"><div><h3>① と ② を書いて送る</h3><p>① には、形・動き・消え方を書きます。色・大きさ・出る場所も書くと、思った絵に近づきます。② には、後から自分で変えたい物を書きます。</p><p>もしイメージに近いエフェクトが YuiFX にもうあれば、そのフォルダーも一緒に AI に渡してみてください。それに寄せて作ってくれます（無くても作れます）。フォルダーは、MMD のフォルダーの中の「YuiFX」→「Effects」にあります。</p></div></li>
+<li class="wide"><div><h3>返ってきた文を保存する</h3><p>AI の返事をまるごとコピーして、メモ帳に貼って保存します。ファイルは 1 つで大丈夫です。名前は何でもよく、形式はテキスト（.txt）のままで構いません。ファイルで 2 つもらった時は、2 つともそのまま使えます。</p></div></li>
+<li><div><h3>YuiFX に入れる</h3><p>MMD の上のメニューの［YuiFX］から［YuiFX の素材を追加…］を押します。出てきた枠の中に、保存したファイルを入れます。</p></div><div class="crop" style="aspect-ratio:800/543"><img src="img/make_1b.png" alt="YuiFX の素材を追加する画面。上の枠にファイルを入れる。下に、入れられる物が並ぶ" style="width:100%;left:0;top:0"></div></li>
+<li><div><h3>エフェクトの情報を入れる</h3><p>名前と分類を決めて、［追加する］を押します。右側には、付いた設定が並びます。名前などは、後から変えられます。</p></div><div class="crop" style="aspect-ratio:800/543"><img src="img/make_2.png" alt="名前・分類・ひとこと・作者名・改変を入れる画面" style="width:110.00%;left:-5.00%;top:-1.84%"></div></li>
+<li><div><h3>置いてみる</h3><p>選んだ分類の中に、作ったエフェクトが並びます。ほかのエフェクトと同じように、選んで［置く］を押します。</p></div><div class="crop" style="aspect-ratio:800/543"><img src="img/make_3.png" alt="一覧に、作った火炎放射が並んだ所" style="width:110.00%;left:-5.00%;top:-1.84%"></div></li>
+<li class="wide"><div><h3>気になる所を直してもらう</h3><p>できた絵を AI に見せて、「黒い煙をもっと濃くしてほしい」のように言葉で頼みます。返ってきた文を保存して、もう一度［YuiFX の素材を追加…］から入れます。</p></div></li>
+</ol>
+<h2 class="h mt">もう 1 つの作例</h2>
+<blockquote class="q">「空中に墨が 1 滴落ち、にじみながら花の形に開いて、最後は薄くなって消える。光らない黒い墨で、ふちに濃淡が出る。人の胸の高さあたりに、人の体の半分くらいの大きさで咲く」</blockquote>
+<div class="bloom" tabindex="0" aria-label="墨の花が開いて消えるまで"><img src="img/sumi_0.jpg" alt="墨のしずくが散る"><img src="img/sumi_1.jpg" alt="花びらが開きはじめる"><img src="img/sumi_2.jpg" alt="花が開ききる"><img src="img/sumi_3.jpg" alt="にじんで薄くなる"><img src="img/sumi_4.jpg" alt="消えていく"></div>
+<p class="note">この言葉と、YuiFX のエフェクトの設計図をもとに、AI が作成した「墨の花」です。</p>
+</article>
+<article class="kd" data-kd="hen"><p class="kt">服の色や模様を変える</p><div class="made"><div><h2 class="easy">設計図を渡すと、AI が質問してくれます。<br>あとは、答えるだけです。</h2><p class="ai">Gemini・ChatGPT・Copilot（推奨：Claude・Codex）</p><ol class="chat"><li class="you"><a class="file" href="YuiFX_変身の設計図.txt" download><small>TXT</small>YuiFX_<wbr>変身の設計図</a><div>よんで</div></li><li class="ai2">読みました。YuiFX の変身の設計図ですね。何を作りますか？ 下に書いてください。<br>① 変身の名前（全角 10 文字まで・記号と空白なし）：<br>② どんな見た目に変わるか：<br>ここから下は、決めたい時だけ書いてください（書かなければ、こちらで決めます）。<br>③ 模様の大きさ：小さい ／ ふつう ／ 大きい<br>④ 光る：はい ／ いいえ</li><li class="you"><div>① ギンガムチェック<br>② 赤と黒のギンガムチェックの服</div></li></ol><p class="note">やりとりの例です。返ってくる文は、AI によって少し変わることがあります。</p></div><figure class="shot in1"><span>絵を用意しています</span><img src="img/ai_gingham.jpg" alt="赤と黒のギンガムチェックになった服" onerror="this.remove()"><figcaption>ギンガムチェック</figcaption></figure></div>
+<h2 class="h mt">作り方</h2>
+<ol class="steps use mk">
+<li class="wide"><div><h3>設計図をダウンロードする</h3><p>「変身」の作り方を、AI に教えるための文章です。自分で読む必要はありません。</p><p class="dl"><a class="btn s" href="YuiFX_変身の設計図.txt" download>設計図をダウンロード</a></p></div></li>
+<li class="wide"><div><h3>設計図を AI に渡す</h3><p class="aih">動作確認済みの AI</p><p class="ais"><span class="ok">Claude<em>推奨</em></span><span class="ok">Codex<em>推奨</em></span><span>Gemini</span><span>ChatGPT</span><span>Copilot</span></p><p>使いたい AI に設計図のファイルを入れて、「これ読んで」と送ります。すると、AI の方から「何を作るか」を聞いてきます。</p></div></li>
+<li class="wide"><div><h3>作りたい物を書いて送る</h3><p>① と ② だけで作れます。ほかは、決めたい時だけ書きます。</p></div></li>
+<li class="wide"><div><h3>返ってきた文を保存する</h3><p>AI の返事をコピーして、メモ帳に貼って保存します。ファイルは 1 つだけです。名前は何でもよく、形式はテキスト（.txt）のままで構いません。</p></div></li>
+<li class="wide"><div><h3>YuiFX に入れる</h3><p>MMD の上のメニューの［YuiFX］から［YuiFX の素材を追加…］を押して、保存したファイルを入れます。変身の画面の「追加した変身」に並びます。</p></div></li>
+<li class="wide"><div><h3>使ってみる</h3><p>［Shader］のタブで、モデルに Real Shader か Idol Glossy を付けて、［変身（デコる）］を押します。「追加した変身」から選んで、［取り込む］を押します。</p><p>［Effects］のタブに戻ると、「人」に行が出ています。鉛筆を押して、使いたい所を横に引きます。</p></div></li>
+<li class="wide"><div><h3>気になる所を直してもらう</h3><p>できた絵を AI に見せて、「もっと大きくしてほしい」のように言葉で頼みます。返ってきた文を保存して、もう一度入れます。</p></div></li>
+</ol></article>
+<article class="kd" data-kd="mat"><p class="kt">光や花びらを、体にまとう</p><div class="made one"><div><h2 class="easy">設計図を渡すと、AI が質問してくれます。<br>あとは、答えるだけです。</h2><p class="ai">Gemini・ChatGPT・Copilot（推奨：Claude・Codex）</p><ol class="chat"><li class="you"><a class="file" href="YuiFX_身にまとうの設計図.txt" download><small>TXT</small>YuiFX_<wbr>身にまとうの設計図</a><div>よんで</div></li><li class="ai2">読みました。YuiFX の「身にまとう」の設計図ですね。何を作りますか？ 下に書いてください。<br>① 名前（全角 10 文字まで・記号と空白なし）：<br>② 体から何が出るか（例：青い稲妻がパチパチ走る）：<br>ここから下は、決めたい時だけ書いてください（書かなければ、こちらで決めます）。<br>③ 大きさ：小さい ／ ふつう ／ 大きい<br>④ 数：少ない ／ ふつう ／ 多い（数字でも書けます。例：1 秒に 5 個）<br>⑤ 光る：はい ／ いいえ</li><li class="you"><div>① 手書き星<br>② 手で描いたような黄色い星が、体からポンポン出て、落ちて消える<br>③ 大きい<br>④ 少ない</div></li></ol><p class="note">やりとりの例です。返ってくる文は、AI によって少し変わることがあります。</p></div></div>
+<h2 class="h mt">作り方</h2>
+<ol class="steps use mk">
+<li class="wide"><div><h3>設計図をダウンロードする</h3><p>「身にまとう」の作り方を、AI に教えるための文章です。自分で読む必要はありません。</p><p class="dl"><a class="btn s" href="YuiFX_身にまとうの設計図.txt" download>設計図をダウンロード</a></p></div></li>
+<li class="wide"><div><h3>設計図を AI に渡す</h3><p class="aih">動作確認済みの AI</p><p class="ais"><span class="ok">Claude<em>推奨</em></span><span class="ok">Codex<em>推奨</em></span><span>Gemini</span><span>ChatGPT</span><span>Copilot</span></p><p>使いたい AI に設計図のファイルを入れて、「これ読んで」と送ります。すると、AI の方から「何を作るか」を聞いてきます。</p></div></li>
+<li class="wide"><div><h3>作りたい物を書いて送る</h3><p>① と ② だけで作れます。ほかは、決めたい時だけ書きます。</p></div></li>
+<li class="wide"><div><h3>返ってきた文を保存する</h3><p>AI の返事をコピーして、メモ帳に貼って保存します。ファイルは 1 つだけです。名前は何でもよく、形式はテキスト（.txt）のままで構いません。</p></div></li>
+<li class="wide"><div><h3>YuiFX に入れる</h3><p>MMD の上のメニューの［YuiFX］から［YuiFX の素材を追加…］を押して、保存したファイルを入れます。変身の画面の「身にまとう」に並びます。</p></div></li>
+<li class="wide"><div><h3>使ってみる</h3><p>［Shader］のタブで、モデルに Real Shader を付けて、［変身（デコる）］を押します。「身にまとう」から選んで、［取り込む］を押します。</p><p>［Effects］のタブに戻ると、「人」に行が出ています。鉛筆を押して、使いたい所を横に引きます。</p></div></li>
+<li class="wide"><div><h3>気になる所を直してもらう</h3><p>できた絵を AI に見せて、「もっと大きくしてほしい」のように言葉で頼みます。返ってきた文を保存して、もう一度入れます。</p></div></li>
+</ol></article>
+<article class="kd" data-kd="kie"><p class="kt">燃えて消える。泡になって消える。</p><p class="sub">これまでの MMD では難しかった、モデルが体ごと消えていく演出を作れます。</p><div class="made one"><div><h2 class="easy">設計図を渡すと、AI が質問してくれます。<br>あとは、答えるだけです。</h2><p class="ai">Gemini・ChatGPT・Copilot（推奨：Claude・Codex）</p><ol class="chat"><li class="you"><a class="file" href="YuiFX_消えるの設計図.txt" download><small>TXT</small>YuiFX_<wbr>消えるの設計図</a><div>よんで</div></li><li class="ai2">読みました。YuiFX の「消える（現れる）」の設計図ですね。何を作りますか？ 下に書いてください。<br>① 名前（全角 5 文字まで・記号と空白なし）：<br>② どう消えるか（例：足もとから凍って、氷のかけらになって散る）：<br>ここから下は、決めたい時だけ書いてください（書かなければ、こちらで決めます）。<br>③ どこから消えるか：足もとから ／ 頭から ／ ばらばらに<br>④ 粒の大きさ：小さい ／ ふつう ／ 大きい ／ モヤ ／ 粒は出さない<br>⑤ 光る：はい ／ いいえ</li><li class="you"><div>① 闇モヤ<br>② 頭から足もとへ、黒いモヤになって、ただよいながら消える<br>③ 頭から<br>④ モヤ</div></li></ol><p class="note">やりとりの例です。返ってくる文は、AI によって少し変わることがあります。</p></div></div>
+<h2 class="h mt">作り方</h2>
+<ol class="steps use mk">
+<li class="wide"><div><h3>設計図をダウンロードする</h3><p>「消える」の作り方を、AI に教えるための文章です。自分で読む必要はありません。</p><p class="dl"><a class="btn s" href="YuiFX_消えるの設計図.txt" download>設計図をダウンロード</a></p></div></li>
+<li class="wide"><div><h3>設計図を AI に渡す</h3><p class="aih">動作確認済みの AI</p><p class="ais"><span class="ok">Claude<em>推奨</em></span><span class="ok">Codex<em>推奨</em></span><span>Gemini</span><span>ChatGPT</span><span>Copilot</span></p><p>使いたい AI に設計図のファイルを入れて、「これ読んで」と送ります。すると、AI の方から「何を作るか」を聞いてきます。</p></div></li>
+<li class="wide"><div><h3>作りたい物を書いて送る</h3><p>① と ② だけで作れます。ほかは、決めたい時だけ書きます。</p></div></li>
+<li class="wide"><div><h3>返ってきた文を保存する</h3><p>AI の返事をコピーして、メモ帳に貼って保存します。ファイルは 1 つだけです。名前は何でもよく、形式はテキスト（.txt）のままで構いません。</p></div></li>
+<li class="wide"><div><h3>YuiFX に入れる</h3><p>MMD の上のメニューの［YuiFX］から［YuiFX の素材を追加…］を押して、保存したファイルを入れます。変身の画面の「追加した変身」に並びます。</p></div></li>
+<li class="wide"><div><h3>使ってみる</h3><p>［Shader］のタブで、モデルに Real Shader を付けて、［変身（デコる）］を押します。「追加した変身」から選んで、［取り込む］を押します。</p><p>［Effects］のタブに戻ると、「人」に行が出ています。鉛筆を押して、使いたい所を横に引きます。</p><p>付けられるのは、1 人に 1 種類です。</p></div></li>
+<li class="wide"><div><h3>気になる所を直してもらう</h3><p>できた絵を AI に見せて、「もっと大きくしてほしい」のように言葉で頼みます。返ってきた文を保存して、もう一度入れます。</p></div></li>
+</ol></article>
+<article class="kd" data-kd="sha"><p class="kt">モデルの塗り方を変える</p><div class="made one"><div><h2 class="easy">設計図を渡すと、AI が質問してくれます。<br>あとは、答えるだけです。</h2><p class="ai">Gemini・ChatGPT・Copilot（推奨：Claude・Codex）</p><ol class="chat"><li class="you"><a class="file" href="YuiFX_シェーダーの設計図.txt" download><small>TXT</small>YuiFX_<wbr>シェーダーの設計図</a><div>よんで</div></li><li class="ai2">読みました。YuiFX の「シェーダー」の設計図ですね。どんな塗りにしますか？ 下に書いてください。<br>① 名前（10 文字まで・記号と空白なし）：<br>② どんな見た目にするか（例：水彩画のように、にじんだ淡い色で、ふちが濃い）：<br>ここから下は、決めたい時だけ書いてください（書かなければ、こちらで決めます）。<br>③ 影：くっきり ／ やわらかい ／ 影なし<br>④ 輪郭の線：MMD のまま ／ 出さない<br>⑤ ふちの光：はい ／ いいえ<br>⑥ あとから MMD で動かしたい所（つまみ。8 個まで。例：ふちの光の強さ、影の濃さ）：</li><li class="you"><div>① 水彩画<br>② 水彩画のように、にじんだ淡い色で、色鉛筆で描いたような線が入る<br>③ 影なし<br>⑤ はい</div></li></ol><p class="note">やりとりの例です。返ってくる文は、AI によって少し変わることがあります。</p></div></div>
+<h2 class="h mt">作り方</h2>
+<ol class="steps use mk">
+<li class="wide"><div><h3>設計図をダウンロードする</h3><p>「シェーダー」の作り方を、AI に教えるための文章です。自分で読む必要はありません。</p><p class="dl"><a class="btn s" href="YuiFX_シェーダーの設計図.txt" download>設計図をダウンロード</a></p></div></li>
+<li class="wide"><div><h3>設計図を AI に渡す</h3><p class="aih">動作確認済みの AI</p><p class="ais"><span class="ok">Claude<em>推奨</em></span><span class="ok">Codex<em>推奨</em></span><span>Gemini</span><span>ChatGPT</span><span>Copilot</span></p><p>使いたい AI に設計図のファイルを入れて、「これ読んで」と送ります。すると、AI の方から「何を作るか」を聞いてきます。</p></div></li>
+<li class="wide"><div><h3>作りたい物を書いて送る</h3><p>① と ② だけで作れます。ほかは、決めたい時だけ書きます。</p></div></li>
+<li class="wide"><div><h3>返ってきた文を保存する</h3><p>AI の返事をコピーして、メモ帳に貼って保存します。ファイルは 1 つだけです。名前は何でもよく、形式はテキスト（.txt）のままで構いません。</p></div></li>
+<li class="wide"><div><h3>YuiFX に入れる</h3><p>MMD の上のメニューの［YuiFX］から［YuiFX の素材を追加…］を押して、保存したファイルを入れます。［Shader］のタブの、モデルごとのシェーダーの並びに出ます。</p></div></li>
+<li class="wide"><div><h3>使ってみる</h3><p>［Shader］のタブで、モデルのシェーダーを選ぶ所から、追加した名前を選びます。自分で追加したシェーダーを付けたモデルには、変身は使えません。</p></div></li>
+<li class="wide"><div><h3>気になる所を直してもらう</h3><p>できた絵を AI に見せて、「もっと大きくしてほしい」のように言葉で頼みます。返ってきた文を保存して、もう一度入れます。</p></div></li>
+</ol></article>
+<article class="kd" data-kd="stage"><p class="kt">自分だけのステージを作る</p><p class="sub">曲の途中で組み上がり、また片づいて、次のステージへ替わります。その世界を 1 つ、まるごと作れます。</p><p class="need1">ステージ作りには、PC の中で作業できる AI（Claude Code・Codex など）が必要です。<br>ブラウザーで話すだけの AI では作れません。</p>
+<div class="made"><div><h2 class="easy">設計図を渡すと、AI が質問してくれます。<br>形を作るのも、組み立てるのも、AI です。</h2><p class="ai">Claude Code・Codex など、PC の中で作業できる AI</p><ol class="chat"><li class="you"><a class="file" href="YuiFX_ステージの設計図.zip" download><small>ZIP</small>YuiFX_<wbr>ステージの設計図</a><div>YuiFX_ステージの設計図.txt を読んで</div></li><li class="ai2">読みました。YuiFX の「ステージ」の設計図ですね。何を作りますか？ 下に書いてください。<br>① どんな場所か：<br>② MMD のフォルダーの場所：<br>ここから下は、決めたい時だけ書いてください（書かなければ、こちらで決めます）。<br>③ ステージの名前：<br>④ いちばん見せたい物：<br>⑤ 現れ方・去り方：<br>⑥ 時間と空：昼 ／ 夕方 ／ 夜</li><li class="you"><div>① 真夜中のコインランドリー<br>② D:\MikuMikuDance</div></li></ol><p class="note">やりとりの例です。返ってくる文は、AI によって少し変わることがあります。</p></div><figure class="shot"><img src="img/own_1.jpg" alt="MMD に置いた、真夜中のコインランドリーのステージ"><figcaption>MMD に置いた所</figcaption></figure></div>
+<h2 class="h mt">用意する物</h2>
+<p class="sub">ステージは形から作るので、ほかの物より、用意する物が多くなります。</p>
+<dl class="want need"><div><dt>YuiFX を入れた MMD</dt><dd><b>組み立てに使います</b>YuiFX に入っているプログラムで、ステージを組み立てます。</dd></div>
+<div><dt>Blender（無料）</dt><dd><b>AI が、形を作るのに使います</b>自分で操作する必要はありません。<a href="https://www.blender.org/download/" target="_blank" rel="noopener">公式ページからダウンロード →</a></dd></div>
+<div><dt>PC の中で作業できる AI</dt><dd><b>Claude Code・Codex など</b>PC の中でファイルを作り、Blender を動かします。ブラウザーで話すだけの AI では、最後まで作れません。有料の契約が必要な物があります。</dd></div></dl>
+<h2 class="h mt">作り方</h2>
+<ol class="steps use mk">
+<li class="wide"><div><h3>Blender を入れる</h3><p>公式ページからダウンロードして、そのままインストールします。設定を変える所はありません。</p><p class="dl"><a class="btn g s" href="https://www.blender.org/download/" target="_blank" rel="noopener">Blender の公式ページ</a></p></div></li>
+<li class="wide"><div><h3>設計図をダウンロードして、展開する</h3><p>AI に作り方を教える文章と、AI が使う道具が入っています。好きな場所に展開してください。中を自分で読む必要はありません。</p><p class="dl"><a class="btn s" href="YuiFX_ステージの設計図.zip" download>設計図をダウンロード</a></p></div></li>
+<li class="wide"><div><h3>展開したフォルダーで AI を開き、読んでもらう</h3><p>「YuiFX_ステージの設計図.txt を読んで」と送ります。すると、AI の方から「何を作るか」を聞いてきます。</p></div></li>
+<li class="wide"><div><h3>① と ② を書いて送る</h3><p>① には、行きたい場所を書きます。そこにある物・時間・光の色も書くと、思った絵に近づきます。② には、MMD が入っているフォルダーを書きます。</p><p>もしイメージに近いステージが YuiFX にもうあれば、その名前も書いてみてください。その雰囲気に寄せてくれます（無くても作れます）。</p></div></li>
+<li class="wide"><div><h3>できるまで待つ</h3><p>AI が形を作り、絵を見て直し、組み立てます。途中で、プログラムを動かしてよいかを聞かれることがあります。何を動かすのかを確かめてから、許可してください。</p></div></li>
+<li class="wide"><div><h3>YuiFX に入れる</h3><p>「できた物」のフォルダーに ZIP ができます。［＋ エフェクトを追加］を押して、「セット」の「スタジオ」で［ステージを選ぶ］を押します。開いた画面の［＋ ステージを追加］に、ZIP のまま入れます。</p></div></li>
+<li class="wide"><div><h3>置いてみる</h3><p>増えたステージには「追加しました」と付きます。使うステージを、曲の中で出てくる順に押して、［この内容で置く］を押します。</p></div></li>
+<li class="wide"><div><h3>気になる所を直してもらう</h3><p>MMD の画面を AI に見せて、「窓の外をもっと明るくしてほしい」のように言葉で頼みます。新しい ZIP ができたら、もう一度入れます。</p></div></li>
+</ol>
+<h2 class="h mt">現れて、去っていく</h2>
+<p class="sub">ステージの現れ方と去り方も、AI が場所に合わせて考えます。コインランドリーでは、機械が洗濯物のように転がって来ます。</p>
+<div class="duo"><figure><img src="img/own_2.jpg" width="892" height="494" alt="機械が転がりながら現れる途中" loading="lazy"><figcaption>現れる途中</figcaption></figure><figure><img src="img/own_3.jpg" width="892" height="494" alt="機械が転がりながら去っていく途中" loading="lazy"><figcaption>去っていく途中</figcaption></figure></div>
+<p class="note">このステージは、Claude が約 30 分で作りました。途中で 5 回、組み立てて見直しています。出来は、使う AI・頼み方・直した回数で変わります。作りこむほど、AI の使用量も増えます。</p>
+</article>
+<article class="kd" data-kd="adv">
+<h2 class="lvh">ふつうの設計図よりも、<br><em>自由な物が作れます。</em></h2>
+<nav class="an" aria-label="上級者向けの目次"><a href="#make-adv" onclick="document.getElementById('adv-log').scrollIntoView({behavior:'smooth'});return false">実際に作ってみた記録</a><a href="#make-adv" onclick="document.getElementById('adv-in').scrollIntoView({behavior:'smooth'});return false">入れ方</a><a href="#make-adv" onclick="document.getElementById('adv-code').scrollIntoView({behavior:'smooth'});return false">書き方（コード）</a><a href="#make-adv" onclick="document.getElementById('adv-ban').scrollIntoView({behavior:'smooth'});return false">禁止</a></nav>
+<div class="lv"><div class="lh"><span></span><span>ふつうの設計図</span><span>上級者用なら、こんな物まで</span></div><div class="lr"><h3>エフェクト</h3><p class="l0"><b>ふつうの設計図</b>形と動きを、式だけで描く。絵は使えない</p><div class="l1"><b>上級者用なら、こんな物まで</b><ul><li>体か地面に当たると、血・火花・破片が出る銃撃</li><li>体に当たって止まり、地面に跡が残る血しぶき</li><li>体に当たって止まり、全身に電気が走る雷</li><li>自分で描いた絵や、3D の形を使った魔法</li><li>種類をいくつも切り替えられる、大きなエフェクト</li></ul><p>銃撃・血しぶき・雷は、見本が入っています。自分の MME も、絵ごとそのまま入れられます。</p></div></div><div class="lr"><h3>シェーダー</h3><p class="l0"><b>ふつうの設計図</b>モデル全体を、1 つの塗りにする。つまみは 8 個まで</p><div class="l1"><b>上級者用なら、こんな物まで</b><ul><li>肌・髪・服で、つやも影も違う塗り</li><li>自分で描いた絵を重ねた質感</li><li>自前の影や、何回も重ねて描く塗り</li><li>つまみを何個でも付けた、細かく動かせる塗り</li></ul><p>塗り分けの見本が入っています。</p></div></div><div class="lr"><h3>変身</h3><p class="l0"><b>ふつうの設計図</b>服の絵柄・つや・光り方を変える</p><div class="l1"><b>上級者用なら、こんな物まで</b><ul><li>服の奥で魚が泳ぐ、水族館のような絵柄</li><li>何枚も重なって、別々の速さで動く模様</li></ul><p>水族館と色ガラスの見本が入っています。</p></div></div></div>
+<h2 class="h mt" id="adv-log">実際に作ってみた記録</h2>
+<p class="sub">上級者用の設計図だけを AI（Claude）に渡して、作ってもらいました。うまくいかなかった回も、そのまま載せています。</p>
+<p class="sub">動画も絵も、AI が書いたままの物です。気になる所は、「ここをこうしてほしい」と AI に伝えて手直しを重ねれば、もっと良くしていけます。</p>
+<section class="log"><h3><i>エフェクト</i>剣の雨<em class="ok">1 回目で成功</em></h3>
+<p class="lq"><b>頼んだ事</b>空の高い所から、何十本もの西洋の剣が降ってくる。地面に落ちた剣は刺さってふるえ、火花と土ぼこりとひびが出る。体に当たった剣は、弾かれて回りながら飛ぶ。最後に大きい剣が 1 本刺さり、衝撃の輪が広がる。</p>
+<video class="lm" src="img/log_sword.mp4" poster="img/log_sword_2.webp" width="1280" height="720" controls muted loop playsinline preload="none" aria-label="剣の雨の動画"></video>
+<div class="lg"><img src="img/log_sword_1.webp" alt="剣が降ってきて、地面に刺さった所" width="1280" height="720" loading="lazy"><img src="img/log_sword_2.webp" alt="地面に刺さった何十本もの剣の中に立つミク" width="1280" height="720" loading="lazy"><img src="img/log_sword_3.webp" alt="大きい剣が刺さり、衝撃の輪が広がった所" width="1280" height="720" loading="lazy"><img src="img/log_sword_4.webp" alt="剣が光の粒になって消えていく所" width="1280" height="720" loading="lazy"></div>
+<div class="lt"><table><tr><th></th><th>AI が書いた時間</th><th>YuiFX に入れた時間</th><th>結果</th></tr><tr><th>1 回目</th><td>7 分 58 秒</td><td>2 分 30 秒</td><td>成功。つまみは 17 個とも効きました</td></tr></table></div>
+<p class="ln"><b>気になった所</b>刺さった剣が足と重なって見える所や、大きい剣が頭に当たって見える瞬間があります。</p></section>
+<section class="log"><h3><i>変身</i>機械の体<em>2 回目で成功</em></h3>
+<p class="lq"><b>頼んだ事</b>服の表面が機械のふたになって透けて見え、その奥で歯車やピストンが動いている体。奥からオレンジ色の光がもれる。歯車は使いこんだ真ちゅう、枠はリベットの付いた鋼。</p>
+<video class="lm" src="img/log_gear.mp4" poster="img/log_gear_1.webp" width="1280" height="720" controls muted loop playsinline preload="none" aria-label="機械の体の動画"></video>
+<div class="lg"><img src="img/log_gear_1.webp" alt="服が歯車と鋼の枠に変わったミクの、正面のアップ" width="1280" height="720" loading="lazy"><img src="img/log_gear_2.webp" alt="スカートのアップ。歯車とリベットが見える" width="1280" height="720" loading="lazy"></div>
+<div class="lt"><table><tr><th></th><th>AI が書いた時間</th><th>YuiFX に入れた時間</th><th>結果</th></tr><tr><th>1 回目</th><td>5 分 34 秒</td><td>—</td><td>計算の上限を超えて、止まりました</td></tr><tr><th>2 回目</th><td>1 分 44 秒</td><td>1 分 9 秒</td><td>成功</td></tr></table></div>
+<p class="ln"><b>1 回目が止まったわけ</b>計算には上限があります。1 回目は上限を超えて止まりましたが、YuiFX が出した文を AI に貼るだけで、2 回目で入りました。</p>
+<p class="ln"><b>気になった所</b>そでの模様がゆがんだり、スカートのすそがぎざぎざに見えたりする所があります。「1 枚ずつ順番に変わる」とも頼みましたが、変身の白い光に隠れて見えませんでした。</p></section>
+<h2 class="h mt" id="adv-start">始める前に</h2>
+<p class="sub">もしイメージに近いエフェクトが YuiFX にもうあれば、そのフォルダーも一緒に AI に渡してみてください。それに寄せて作ってくれます（無くても作れます）。フォルダーは、MMD のフォルダーの中の「YuiFX」→「Effects」にあります。</p>
+<p class="sub">はじめての人は、上の<a href="#make-fx">「エフェクト」</a>や<a href="#make-sha">「シェーダー」</a>から始めるのがおすすめです。</p>
+<p class="sub">守ってほしいのは、Yui をいじらないことだけです。くわしくは、下の「禁止」にあります。</p>
+<h2 class="h mt" id="adv-in">入れ方</h2>
+<p class="sub">フォルダーか ZIP を、MMD の上のメニューの［YuiFX］→［YuiFX の素材を追加…］に入れます。シェーダーが組み立てられない時は、ファイル名・行番号・コンパイラのエラーが出ます。</p>
+<p class="sub">重い物を入れると、MMD が固まることがあります。先に pmm を保存して、自己責任でお使いください。</p>
+<p class="dl"><a class="btn dgr" href="YuiFX_上級者用の設計図.zip" download>上級者用の設計図をダウンロード</a></p>
+<h2 class="h mt" id="adv-code">書き方（コード）</h2>
+<section class="sp"><h3><i>01</i>シェーダー</h3><p>モデルの塗り方そのものを、HLSL（<code>vs_3_0</code>・<code>ps_3_0</code>）で書きます。マルチパス・オフスクリーン・自前のシャドウマップも使えます。</p>
+<p class="cn">つまみを付ける（<code>.fx</code> の中）</p>
+<pre class="cd"><code>float RimPower = 0.5; <i>// @つまみ ふちの光 / Rim light</i></code></pre>
+<p class="ca">この 1 行で、YuiFX の画面に「ふちの光」のつまみが出ます。0.5 が初期値で、値は 0〜1 です。</p>
+<p class="cn">塗り分ける（<code>shader.ini</code>）</p>
+<pre class="cd"><code>[shader]
+name=水彩画
+<i>; モデル全体</i>
+all=main.fx
+<i>; 肌と髪だけ、別の .fx にする</i>
+skin=skin.fx
+hair=hair.fx
+<i>; Yui の影と光を重ねる</i>
+yui=on</code></pre>
+<p class="ca"><code>yui=on</code> は、できた塗りの上に、Yui の影・まわりの光・灯りを重ねます。ふつうはこれです。明るさまで自分で仕上げる時は <code>yui=off</code> にします。</p>
+<dl><div><dt>technique</dt><dd><code>MMDPass</code> に書かなかったパスは描画されません。<code>zplot</code> が無いと、ほかの物に影が落ちません</dd></div><div><dt>灯りを自分で受ける</dt><dd><code>yui=off</code> の時は <code>YuiSpace_DynAll</code>（64×2・A32B32G32R32F）を頂点側で読みます。そのまま使える関数が、設計図に入っています</dd></div><div><dt>変身</dt><dd>自作のシェーダーを付けたモデルには効きません</dd></div></dl></section><section class="sp"><h3><i>02</i>エフェクト</h3><p>書き方は 2 通りです。</p><dl><div><dt>A. YuiFX 形式</dt><dd><code>項目.js</code> ＋ <code>中身.js</code>。先頭に <code>"上級": true</code> が必要です。組み立てに数分かかることがあります。テクスチャは読めません</dd></div><div><dt>B. MME 形式</dt><dd><code>effect.x</code> ＋ <code>effect.fx</code> ＋ <code>yui.ini</code>。テクスチャもスクリプトも自由です</dd></div><div><dt>発光</dt><dd>B で光る物を作る時は、設計図の「B-2」の数行を <code>.fx</code> に入れてください（描画先は <code>YuiSpace_FX</code>・<code>YuiSpace_FXZ</code> の 2 枚）。入れないと、暗い場面で光まで暗くなります。A では YuiFX が自動で入れます</dd></div></dl></section><section class="sp"><h3><i>03</i>変身</h3><p>YuiFX の塗りの中に差しこむ、関数 1 つを書きます。</p><dl><div><dt>関数</dt><dd><code>void henshin(inout YMS s, YMG G, float k)</code>。長さの制限はありません</dd></div><div><dt>使えない物</dt><dd><code>texture</code>・<code>sampler</code>・<code>technique</code>・<code>pass</code>・<code>#include</code>・<code>#define</code></dd></div><div><dt>つまみ</dt><dd>「強さ」1 本だけです</dd></div><div><dt>Idol Glossy</dt><dd>Real より余裕がありません。見本の「水族館」と同じくらい重い物は動きません</dd></div></dl></section>
+<div class="danger s" id="adv-ban"><p class="dh">禁止</p><ul><li>Yui が影や明るさの計算に使っている共有テクスチャに描くこと（<code>YuiSpace_Shadow</code> など）。影や明るさがおかしくなり、ほかのエフェクトの見た目まで変わるおそれがあります</li><li>発光の 2 枚（<code>YuiSpace_FX</code>・<code>YuiSpace_FXZ</code>）を <code>Clear=Color</code> で消すこと。ほかのエフェクトの光まで消えます</li><li>自分の共有テクスチャやつまみに、<code>YuiSpace</code>・<code>YSP_</code>・<code>YS_</code>・<code>YuiFX</code> で始まる名前を付けること</li></ul><p class="dn">見つけた時は、YuiFX に入れずに、ファイル名と行番号を出します。</p><p class="dn"><code>.exe</code>・<code>.dll</code>・<code>.bat</code>・<code>.py</code>・<code>.js</code> などは、入れる時に自動で抜けます（YuiFX 形式の 2 つを除く）。</p></div>
+</article>
+<h2 class="h mt">うまくいかない時</h2>
+<div class="faq">
+<details><summary>「追加できませんでした」と出た</summary><p>［AI に貼る文をコピー］を押して、同じ AI に貼って送ります。直した物が返ってきたら、もう一度入れます。</p></details>
+<details><summary>「ファイルが足りません」と出た</summary><p>AI の返事の一部だけを保存した時に出ます。返事をまるごとコピーして、保存し直してください。ファイルで 2 つもらった時は、もう片方も入れてください。</p></details>
+<details><summary>AI がくれたファイルを、ダウンロードできない</summary><p>「ファイルにせず、全文を文字で出して」と頼みます。出てきた返事を、まるごとメモ帳に貼って保存します。</p></details>
+<details><summary>ほかのエフェクトまで、見た目がおかしくなった</summary><p>最後に追加したエフェクトを、場面から消してみてください。戻ったら、それが原因です。</p></details>
+<details><summary>頼んだ設定が、付いていない</summary><p>動かしても絵が変わらない設定は、追加する時に外れます。どの設定が効いていないかを AI に伝えて、直してもらってください。</p></details>
+<details><summary>ステージの組み立てで「×」が出た</summary><p>「×」の下に出た文を、そのまま AI に見せて、直してもらってください。YuiFX が見つからないと出た時は、MMD のフォルダーの場所を、もう一度伝えます。</p></details>
+<details><summary>作った物を、ほかの人に渡したい</summary><p>ステージは、「できた物」の ZIP をそのまま渡せます。エフェクトは、タイムラインの区間を押して［プレビュー詳細設定］を開き、右上の［出力］で名前と作者名を入れて、ファイルを作ります。できたファイルを 1 つ渡してください。もらった人は［YuiFX の素材を追加…］に入れるだけで、作者名もそのまま付きます。</p><p>変身・身にまとう・消える・シェーダーは、AI が返した文を保存したファイルを、そのまま渡してください。もらった人も、同じように［YuiFX の素材を追加…］から入れます。</p></details>
+<details><summary>AI が無いと使えない？</summary><p>YuiFX だけなら、AI が無くても使えます。AI は別のサービスで、YuiFX には入っていません。</p></details>
+</div>
+</div></section>
+<section class="page pad" data-tab="ask" id="ask"><div class="in">
+<h1 class="pt">教えて有識者</h1>
+<p class="lead2">エンジン部分さえ作れば、想像したものは意外と何でも作れました。<br>でも、発想力が足りなくて、うまく作れなかったものが多くあります。<br>そこで苦しまぎれに、皆さんがこだわって自作できる設計図の仕組みを、用意しました。</p>
+<p class="ask">…どうやったら作れるんだろう？</p>
+<p class="maybe">たぶん、こんなの作れると思う</p>
+<div class="askc"><article><h2><i>01</i>当たり判定<small class="rei">作例：銃撃</small></h2><div class="txt"><p class="ko">考察</p><p>銃撃や雷、ビームを、発射だけで終わらせず、着弾から爆発までひと続きのアニメーションにしたい。</p><p>銃撃は、発射と着弾をひと続きにできた。雷も、モデルに当たると電撃が走るところまでは作れた。</p><p>ただ、それは人型のモデルと地面に当たり判定を付けただけ。ステージの壁や建物にも当たるようにするところまでは、たどり着けていない。</p><p>でも、たぶんできると思う。</p></div></article><article><h2><i>02</i>ステージの切り替わり<small class="rei">作例：スタジオセット</small></h2><div class="txt"><p class="ko">考察</p><p>ステージ A とステージ B の間に、組み立てのアニメーションを挟んで、シームレスに切り替えたい。画面がぐっと映えるはず。</p><p>ただ、ステージを自由に選べるようにすると、組み合わせが多すぎて、物の重なりやちらつき、影の乱れがどうしても出てしまう。</p><p>そもそも仕組みから考え直すべきなのかもしれないけど、どう変えればいいのか、今はまだ分かっていない。</p></div></article><article><h2><i>03</i>変身（衣装チェンジ）<small class="rei">作例：変身</small></h2><div class="txt"><p class="ko">考察</p><p>踊っている途中で、服の形ごと、別の衣装に着替えたい。</p><p>色や模様を変える変身は、作れた。ただ、変えられるのは今着ている服の見た目だけ。スカートをドレスにするような、形の変わる着替えはできていない。</p><p>モデルごとに体の形も服の作りも違うので、どんなモデルでも着替えられる方法が、まだ分かっていない。</p><p>別のモデルに入れ替えることも、できると思う。</p></div></article><article><h2><i>04</i>風<small class="rei">作例：風</small></h2><div class="txt"><p class="ko">考察</p><p>MMD に、「風」という概念を入れたかったけど、うまくできなかった。</p><p>たとえば、まん中で衝撃波が起きたら、右に立つ人の服は右へ、左に立つ人の服は左へなびく。立っている場所に合わせて、髪もスカートもマントも揺れるようにしたい。</p><p>物理演算の重力のキーを、風のエフェクトから動かせば、風のように揺らすことはできそう。ただ、重力は全員に同じ向きでかかる。場所ごとに風の向きを変える方法が、まだ分かっていない。</p></div></article><article><h2><i>05</i>体を伝って流れる液体<small class="rei">作例：液体</small></h2><div class="txt"><p class="ko">考察</p><p>頭から水をかぶったら、髪から頬、首、腕へと、水が体を伝って流れ落ちるようにしたい。</p><p>水の粒を体に当てて、はじくところまでは作れた。ただ、はじいた水はそのまま落ちてしまい、肌や服の上を伝ってくれない。</p><p>体の形はモデルごとに違うし、踊っている間もずっと動いている。その表面に沿って水を流す方法が、まだ分かっていない。</p><p>かなりの難問。でも、作れると思う。</p></div></article><article><h2><i>06</i>ダメージ表現<small class="rei">作例：破れる服</small></h2><div class="txt"><p class="ko">考察</p><p>攻撃が当たってからの流れを、ひと続きにしたい。</p><p>たとえば、殴られたら、顔にヒットのアニメーションが流れて、血が出る。斬られたら、その場所から衣服が破れて、血が出る。出た血は、地面に落ちたり、まわりの物に付いたりする。</p><p>ここまでが、ひとつのエフェクトで全部つながったらいいよね。</p><p>頑張れば、できると思う。</p></div></article></div>
+<section class="asku"><div><h2>設計図を公開しています</h2><p>上級者向けの設計図です。YuiFX の作りが書いてあるので、そのまま読んでも、AI に渡しても使えます。</p></div><a class="btn" href="YuiFX_上級者用の設計図.zip" download>設計図をダウンロード</a></section>
+<p class="askx">もしよかったら教えてください…<a href="https://x.com/yuurika__" target="_blank" rel="noopener" aria-label="X（@yuurika__）" title="X（@yuurika__）"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a></p>
+</div></section>
+
+<section class="page pad" data-tab="terms" id="terms"><div class="in">
+<h1 class="pt">利用規約</h1>
+<p class="sub">YuiFX 本体と同梱の素材は、商用・非商用、有償・無償を問わず、ご自由にお使いいただけます。<br>また、動画や画像への YuiFX の名前の記載は、必須ではございません。<br>商用の場合は、記載していただきたいところですが、特に強制はいたしません。<br>なお、ご自身で制作した素材は、ご自由に配布していただけます。同梱の素材を元にしたものも同様です。</p>
+<h3 class="h3">禁止事項</h3><p class="sub">・YuiFX 本体の再配布（改造したものを含む）と販売は、禁止いたします。<br>・YuiFX は、MikuMikuDance 専用です。<br>　同梱の素材や、それを元にしたものを、ほかのツールやソフトに移して使うこと、配布することは、禁止いたします。</p>
+<h3 class="h3">注意事項</h3><p class="sub">・MMD で書き出した動画や画像は、ほかのソフトでもお使いいただけます。<br>・モデル、モーション、楽曲、ほかの方の素材などは、制作された方が定めたルールをお守りください。<br>・YuiFX の使用により生じた不具合や損害について、作者は責任を負いかねます。<br>・YuiFX の著作権は、放棄しておりません。</p>
+<p class="sub" style="text-align:right;margin-top:3em">2026年12月31日<br>yuurika <a href="https://x.com/yuurika__" target="_blank" rel="noopener" aria-label="X（@yuurika__）" title="X（@yuurika__）" style="display:inline-flex;vertical-align:middle;padding:6px;margin-right:-6px;color:inherit"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a></p>
+</div></section>
+
+</main>
+
+<footer class="pad"><div class="in">
+<div class="foot"><img src="img/logo.png" alt="YuiFX World Engine"></div>
+<p class="terms">このツールならびに同梱のエフェクトは、商用・非商用を問わず、ご自由にお使いいただけます。</p>
+<p class="models" style="font-size:12px;margin:14px 0">お借りしたモデル<br>YYB式初音ミク／SANMUYYB<br>ぴるら式初音ミク　マジミラ2016／PilouLaBaka</p>
+<p class="copy"><span>&copy; 2026 yuurika. All rights reserved.</span><span class="sns"><a href="https://x.com/yuurika__"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>X</a><a href="https://www.youtube.com/@yuurikaTV_Megawaros"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12 31 31 0 0 0 1 16.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8zM9.7 15.3V8.7l5.8 3.3z"/></svg>YouTube</a></span></p>
+</div></footer>
+
+<script>{
+const box=document.getElementById('dlbox');
+/* 切りかえ：いま見ている所（#…）のまま、相手の版へ移る */
+for(const a of document.querySelectorAll('.lang a'))a.onclick=()=>{a.href=a.getAttribute('href').split('#')[0]+location.hash};
+for(const b of document.querySelectorAll('[data-dl]'))b.onclick=()=>box.showModal();
+const hs=['1','2','3','4','5'],sw=document.getElementById('sw');
+/* トップの絵の「お借りした物」 */
+/* 火の粉：体の燃えている所から、右上へ流れて消える */
+(()=>{const c=document.getElementById('moec'),z=document.querySelector('.mz'),g=c.getContext('2d'),P=[],R=Math.random,still=matchMedia('(prefers-reduced-motion:reduce)').matches;let W,H,on=true,last=0;
+const S=[[.40,.60],[.45,.66],[.36,.33],[.56,.60],[.63,.43],[.66,.66],[.74,.56],[.68,.76],[.57,.67],[.48,.62]],fit=()=>{const d=Math.min(devicePixelRatio||1,2);W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0)};
+const T=[[.06,.62],[.14,.70],[.20,.55],[.27,.66],[.31,.50]];   /* 題字の前を横切る火の粉の出る所 */
+const born=o=>{const q=R()<.3?T[R()*T.length|0]:S[R()*S.length|0],b=z.getBoundingClientRect(),k=c.getBoundingClientRect(),near=R()<.1;return Object.assign(o,{x:b.left-k.left+b.width*(q[0]+(R()-.5)*.07),y:b.top-k.top+b.height*(q[1]+(R()-.5)*.07),vx:12+R()*34,vy:-8-R()*26,s:near?5+R()*7:.8+R()*2.2,near,t:0,L:3+R()*5,p:R()*6.28})};
+const draw=n=>{if(on&&c.clientWidth){const d=Math.min((n-last)/1000,.05);if(c.clientWidth!=W||c.clientHeight!=H)fit();g.clearRect(0,0,W,H);g.globalCompositeOperation='lighter';for(const o of P){o.t+=d;if(o.t>o.L)born(o);const f=o.near?2.4:1;o.x+=(o.vx+Math.sin(o.t*1.7+o.p)*14)*f*d;o.y+=(o.vy+Math.cos(o.t*1.3+o.p)*9)*f*d;const u=o.t/o.L,a=Math.sin(Math.PI*u)*(o.near?.32:.95)*(.75+.25*Math.sin(o.t*11+o.p)),r=o.s*(1-u*.5)*(o.near?2.2:3.2),q=g.createRadialGradient(o.x,o.y,0,o.x,o.y,r);q.addColorStop(0,`rgba(255,${200-u*90|0},${130-u*90|0},${a})`);q.addColorStop(.3,`rgba(255,110,50,${a*.6})`);q.addColorStop(1,'rgba(255,60,20,0)');g.fillStyle=q;g.beginPath();g.arc(o.x,o.y,r,0,6.3);g.fill()}}last=n;if(!still)requestAnimationFrame(draw)};
+fit();for(let i=0;i<(innerWidth<700?55:150);i++){const o=born({});o.t=R()*o.L;o.x+=o.vx*o.t;o.y+=o.vy*o.t;P.push(o)}new IntersectionObserver(e=>on=e[0].isIntersecting).observe(c);requestAnimationFrame(draw)})();
+document.getElementById('credit').textContent='モデル：YYB式初音ミク';
+/* タブ */
+const pages=[...document.querySelectorAll('[data-tab]')],links=[...document.querySelectorAll('#tabs a')];
+if('scrollRestoration' in history)history.scrollRestoration='manual';
+const chs=[...document.querySelectorAll('[data-ch]')],toc=[...document.querySelectorAll('.toc a')];
+const kds=[...document.querySelectorAll('[data-kd]')],kls=[...document.querySelectorAll('#make .kx a')];let was='';
+const open=()=>{const [h,c]=location.hash.slice(1).split('-'),k=pages.some(p=>p.dataset.tab===h)?h:'home';
+ for(const p of pages)p.hidden=p.dataset.tab!==k;
+ for(const a of links)if(a.hash==='#'+k){a.setAttribute('aria-current','page');a.parentNode.scrollLeft=a.offsetLeft-a.parentNode.offsetLeft-60}else a.removeAttribute('aria-current');
+ const n=chs.some(x=>x.dataset.ch===c)?c:chs[0].dataset.ch;for(const x of chs)x.hidden=x.dataset.ch!==n;
+ for(const a of toc)a.hash==='#use-'+n?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current');
+ const d=kds.some(x=>x.dataset.kd===c)?c:kds[0].dataset.kd;for(const x of kds)x.hidden=x.dataset.kd!==d;
+ for(const a of kls)a.hash==='#make-'+d?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current');
+ if(k!=='make'||was!=='make')scrollTo(0,0);was=k;if(location.hash.split('-')[2]){const t=document.getElementById(location.hash.slice(1));if(t)setTimeout(()=>t.scrollIntoView(),60)}};
+addEventListener('hashchange',open);open();
+box.onclick=e=>{if(e.target===box||e.target.closest('a'))box.close()};
+}</script>
+<dialog id="big" aria-label="大きな絵"><img alt=""><button>閉じる</button></dialog>
+<script>
+(()=>{const d=document.querySelector('#big'),g=d.querySelector('img');
+for(const p of document.querySelectorAll('#use,#show'))p.addEventListener('click',e=>{const i=e.target.closest('.cmp img,img.ui,.map img');if(!i)return;g.src=i.src;g.alt=i.alt;d.classList.remove('z');d.showModal()});
+g.onclick=()=>{const z=d.classList.toggle('z');if(z){d.style.setProperty('--w',Math.max(g.naturalWidth,innerWidth*2)+'px');d.scrollLeft=(d.scrollWidth-d.clientWidth)/2;d.scrollTop=(d.scrollHeight-d.clientHeight)/2}};
+d.querySelector('button').onclick=()=>d.close();d.addEventListener('click',e=>{if(e.target==d)d.close()})})();
+</script>
+<script>
+(()=>{const bs=[...document.querySelectorAll('.stb button')],sp=[...document.querySelectorAll('[data-sp]')];
+const pick=k=>{bs.forEach(x=>x.setAttribute('aria-pressed',x.dataset.st===k));sp.forEach(x=>x.hidden=x.dataset.sp!==k)};
+bs.forEach(b=>b.addEventListener('click',()=>{pick(b.dataset.st);if(b.parentNode.classList.contains('b'))document.querySelector('.stb').scrollIntoView()}));
+const byHash=()=>{const [h,k]=location.hash.slice(1).split('-');if(h==='show'&&sp.some(x=>x.dataset.sp===k))pick(k)};
+addEventListener('hashchange',byHash);byHash()})();
+</script>
+</body></html>

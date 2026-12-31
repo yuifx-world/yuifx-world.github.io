@@ -1,0 +1,177 @@
+YuiFX の「シェーダー」の設計図
+
+これは、MMD のツール「YuiFX」に入れる「シェーダー」（モデルの塗り方そのもの。MME の .fx ファイル 1 つ）を、AI に作ってもらうための説明書です。
+（服の模様だけを変えたい時は「変身の設計図」を使います）
+この文を読んだ AI は、中身のまとめや感想を書かずに、まず次のとおりにだけ返してください。
+
+  読みました。YuiFX の「シェーダー」の設計図ですね。どんな塗りにしますか？ 下に書いてください。
+  ① 名前（10 文字まで・記号と空白なし）：
+  ② どんな見た目にするか（例：水彩画のように、にじんだ淡い色で、ふちが濃い）：
+  ここから下は、決めたい時だけ書いてください（書かなければ、こちらで決めます）。
+  ③ 影：くっきり ／ やわらかい ／ 影なし
+  ④ 輪郭の線：MMD のまま ／ 出さない
+  ⑤ ふちの光：はい ／ いいえ
+  ⑥ あとから MMD で動かしたい所（つまみ。8 個まで。例：ふちの光の強さ、影の濃さ）：
+
+利用者が ①② を書いたら、下の決まりのとおりにファイルを 1 つだけ作り、コードブロックで全文を返してください（ファイルにして渡さないでください）。
+利用者は、返ってきた文をメモ帳などに貼って保存し、MMD の上のメニュー［YuiFX］→［YuiFX の素材を追加…］に入れます。ファイルの名前は何でも構いません。
+
+■ 1. しくみ
+・書くのは、MikuMikuEffect（MME）の .fx の全文です（HLSL・DirectX 9・シェーダーモデル 3）。中身は自由です。
+・YuiFX は、入れる時に本当に組み立てて確かめ、モデルのメインのエフェクトとして割り当てます（材質ごとの割り当ては使いません）。
+・1 つの fx が、モデルの全部の材質（肌・髪・服・目）を描きます。材質ごとの色・絵・スフィアは、MME が材質ごとに値を入れてくれます。
+・YuiFX の空間の光（Yui。影・まわりの光・スポットライトなどの灯り）は、YuiFX が画面の仕上げとして後からかけます。fx の中には何も書かなくて構いません。
+・■ 5-2 の書き方で「つまみ」を書くと、利用者が YuiFX の画面のつまみで、その値を動かせます。
+
+■ 2. 返す形（この形のまま）
+window.YUIFX_SHADER = window.YUIFX_SHADER || {};
+YUIFX_SHADER["名前"] = `
+（ここに fx の全文）
+`;
+
+・名前：10 文字まで。記号と空白は使えません。見本の名前（ふち光見本）は使えません。
+・必ずコードブロック 1 つ（```javascript で始めて ``` で終わる）に入れて返してください。前後に説明の文を書かないでください。
+
+■ 3. 必ず入れる物（technique 5 つ。無い物は、その分が描かれません）
+・MMDPass = "object"     本体（セルフシャドウなし）
+・MMDPass = "object_ss"  本体（セルフシャドウあり。MMD はふつうこちらを使います）
+・MMDPass = "edge"       輪郭の線（出さない時は、technique だけ書いて pass を空にします）
+・MMDPass = "shadow"     地面の影
+・MMDPass = "zplot"      セルフシャドウの地図（これが無いと、このモデルの影がほかの物に落ちません）
+edge・shadow・zplot は、下の見本の書き方をそのまま使ってください。
+
+■ 4. MME が入れてくれる値（見本の書き方のまま使う）
+・行列：WORLDVIEWPROJECTION・WORLD・VIEW／光から見た行列＝WORLDVIEWPROJECTION < string Object = "Light"; >
+・光の向き＝DIRECTION < Light >／カメラの場所＝POSITION < Camera >
+・材質の色：DIFFUSE・AMBIENT・EMISSIVE・SPECULAR・SPECULARPOWER < Geometry >／光の色：DIFFUSE・AMBIENT < Light >
+・輪郭の色＝EDGECOLOR／地面の影の色＝GROUNDSHADOWCOLOR
+・材質の絵＝MATERIALTEXTURE／スフィア＝MATERIALSPHEREMAP／セルフシャドウの地図＝sampler … : register(s0)
+・bool use_texture（絵がある）・use_spheremap（スフィアがある）・spadd（スフィアを足す。false は掛ける）・parthf（セルフシャドウのモード 2）
+・時間（秒）が要る時＝float time : TIME;　画面の大きさ＝float2 ViewportSize : VIEWPORTPIXELSIZE;
+
+■ 5. 守ること
+・関数と変数の名前は半角の英数字。日本語は // の説明の行にだけ書けます。
+・#include は使えません。絵のファイルを読む書き方（ResourceName）も使えません。模様やむらは式で作ってください。
+・別の絵に描いてから重ねる作り（RENDERCOLORTARGET・OFFSCREENRENDERTARGET・script）は使わないでください。モデル 1 体のメインのエフェクトとして動く形だけです。
+・文の中に ` と ${ は書けません。
+・compile は vs_3_0 と ps_3_0 にそろえてください。
+・材質の絵（use_texture の時）は必ず使ってください。顔や目は、絵が無いと分からなくなります。
+・材質の透明（MaterialDiffuse.a と絵の a）は、そのまま返す色の a に入れてください。まつ毛や髪の先が切り抜かれなくなります。
+・for を使う時は [unroll] を付け、回数は決まった数（16 回まで）にしてください。
+
+■ 5-2. つまみ（利用者が YuiFX の画面で動かせる値。8 個まで）
+・つまみにしたい値は、fx のいちばん上のほうに、次の形で 1 行に 1 つ書きます。
+    float RimPower = 0.5; // @つまみ ふちの光 / Rim light
+・float だけです。値は 0〜1 で、= の右の数が初期値です（画面のつまみのまん中が初期値になります。0.5 にしておくと、左右に同じだけ動かせます）。
+・// @つまみ の後ろが、画面に出る名前です（12 文字まで）。 / の後ろは英語の名前です（24 文字まで。無くても構いません）。
+・fx の中では、ふつうの変数として使います（例：rim * RimPower * 2）。0 の時と 1 の時で、引きの絵でも違いが分かる幅にしてください。
+・利用者が ⑥ を書かなかった時も、その塗りでいちばん効く所を 2〜4 個、つまみにしてください。動かしても見た目が変わらないつまみは書かないでください。
+
+■ 6. 効果の強さ（いちばん大事）
+・MMD の標準の塗りと並べて、引きの絵でも、ひと目で「違う塗りだ」と分かる強さにしてください。標準の色に少し足すだけでは、変わって見えません。
+・下の見本は、technique のそろえ方を見せるための、ひかえめな物です。見た目の強さは、見本よりずっと強くしてください。
+・目安：
+  色を変える時（淡くする・くすませる・色を寄せる）＝元の色と 40% 以上まぜる。10〜20% では分かりません。
+  線・ハッチング・点・紙の目を重ねる時＝濃さの差を 50% 以上。線の幅は 3 ドット以上（細い線は、引きの絵でつぶれて見えません）。
+  影を付ける時＝影の所の明るさを、明るい所の 60% 以下にする。影の色も変える。
+  ふちの光＝色の 0.8 以上を足す。
+  絵をにじませる・ずらす時＝絵の幅の 1% 以上ずらす。
+・模様を画面に貼りつける（画面の座標で作る）と、モデルが動いた時に模様だけ止まって見えます。模様は、絵の座標（Tex）かモデルの場所で作るほうが安全です。
+・利用者の ② の言葉から、何がいちばんの特徴かを 1 つ決めて、それを大げさなくらいに出してください。
+
+■ 6-2. 見本（全部の technique がそろった形。見た目はひかえめです）
+window.YUIFX_SHADER = window.YUIFX_SHADER || {};
+YUIFX_SHADER["ふち光見本"] = `
+// ふち光見本：くっきりした 2 段の影（影は青むらさき）・強いふちの光・つや。MMD の色・絵・スフィア・セルフシャドウ・輪郭・地面の影に対応
+float RimPower = 0.5; // @つまみ ふちの光 / Rim light
+float ShadeDepth = 0.5; // @つまみ 影の濃さ / Shadow depth
+float4x4 WorldViewProjMatrix : WORLDVIEWPROJECTION;
+float4x4 WorldMatrix : WORLD;
+float4x4 LightWorldViewProjMatrix : WORLDVIEWPROJECTION < string Object = "Light"; >;
+float3 LightDirection : DIRECTION < string Object = "Light"; >;
+float3 CameraPosition : POSITION < string Object = "Camera"; >;
+float4 MaterialDiffuse : DIFFUSE < string Object = "Geometry"; >;
+float3 MaterialAmbient : AMBIENT < string Object = "Geometry"; >;
+float3 MaterialEmissive : EMISSIVE < string Object = "Geometry"; >;
+float3 MaterialSpecular : SPECULAR < string Object = "Geometry"; >;
+float SpecularPower : SPECULARPOWER < string Object = "Geometry"; >;
+float3 LightDiffuse : DIFFUSE < string Object = "Light"; >;
+float3 LightAmbient : AMBIENT < string Object = "Light"; >;
+float4 EdgeColor : EDGECOLOR;
+float4 GroundShadowColor : GROUNDSHADOWCOLOR;
+bool use_texture;
+bool use_spheremap;
+bool spadd;
+bool parthf;
+texture ObjectTexture : MATERIALTEXTURE;
+sampler ObjTex = sampler_state { texture = <ObjectTexture>; MINFILTER = ANISOTROPIC; MAGFILTER = LINEAR; MIPFILTER = LINEAR; MAXANISOTROPY = 16; ADDRESSU = WRAP; ADDRESSV = WRAP; };
+texture ObjectSphereMap : MATERIALSPHEREMAP;
+sampler ObjSph = sampler_state { texture = <ObjectSphereMap>; MINFILTER = LINEAR; MAGFILTER = LINEAR; MIPFILTER = LINEAR; ADDRESSU = WRAP; ADDRESSV = WRAP; };
+sampler ShadowMap : register(s0);
+float4x4 ViewMatrix : VIEW;
+
+// ---- 輪郭 ----
+float4 Edge_VS(float4 Pos : POSITION) : POSITION { return mul(Pos, WorldViewProjMatrix); }
+float4 Edge_PS() : COLOR { return EdgeColor; }
+technique EdgeTec < string MMDPass = "edge"; > { pass P { VertexShader = compile vs_3_0 Edge_VS(); PixelShader = compile ps_3_0 Edge_PS(); } }
+
+// ---- 地面の影 ----
+float4 Shadow_VS(float4 Pos : POSITION) : POSITION { return mul(Pos, WorldViewProjMatrix); }
+float4 Shadow_PS() : COLOR { return GroundShadowColor; }
+technique ShadowTec < string MMDPass = "shadow"; > { pass P { VertexShader = compile vs_3_0 Shadow_VS(); PixelShader = compile ps_3_0 Shadow_PS(); } }
+
+// ---- セルフシャドウの地図 ----
+struct ZO { float4 Pos : POSITION; float4 Z : TEXCOORD0; };
+ZO Z_VS(float4 Pos : POSITION) { ZO o; o.Pos = mul(Pos, LightWorldViewProjMatrix); o.Z = o.Pos; return o; }
+float4 Z_PS(float4 Z : TEXCOORD0) : COLOR { return float4(Z.z / Z.w, 0, 0, 1); }
+technique ZplotTec < string MMDPass = "zplot"; > { pass P { AlphaBlendEnable = FALSE; VertexShader = compile vs_3_0 Z_VS(); PixelShader = compile ps_3_0 Z_PS(); } }
+
+// ---- 本体 ----
+struct VO { float4 Pos : POSITION; float2 Tex : TEXCOORD0; float3 N : TEXCOORD1; float3 Eye : TEXCOORD2; float4 ZC : TEXCOORD3; float2 Sp : TEXCOORD4; };
+VO Main_VS(float4 Pos : POSITION, float3 Normal : NORMAL, float2 Tex : TEXCOORD0) {
+    VO o;
+    o.Pos = mul(Pos, WorldViewProjMatrix);
+    o.Tex = Tex;
+    o.N = normalize(mul(Normal, (float3x3)WorldMatrix));
+    o.Eye = CameraPosition - mul(Pos, WorldMatrix).xyz;
+    o.ZC = mul(Pos, LightWorldViewProjMatrix);
+    float2 n = mul(o.N, (float3x3)ViewMatrix).xy;
+    o.Sp = float2(n.x * 0.5 + 0.5, n.y * -0.5 + 0.5);
+    return o;
+}
+float4 Main_PS(VO i, uniform bool ss) : COLOR {
+    float3 N = normalize(i.N), V = normalize(i.Eye), L = -LightDirection;
+    float4 col = float4(saturate(MaterialAmbient * LightAmbient + MaterialEmissive + MaterialDiffuse.rgb * LightDiffuse), MaterialDiffuse.a);
+    if (use_texture) col *= tex2D(ObjTex, i.Tex);
+    if (use_spheremap) { float3 s = tex2D(ObjSph, i.Sp).rgb; if (spadd) col.rgb += s; else col.rgb *= s; }
+    // 光の当たり方：半分ずらしたやわらかい明暗を、2 段に寄せる
+    float lit = dot(N, L) * 0.5 + 0.5;
+    if (ss) {
+        float4 z = i.ZC / i.ZC.w; float2 t = float2(z.x * 0.5 + 0.5, 0.5 - z.y * 0.5);
+        if (!any(saturate(t) != t)) lit = min(lit, 1 - saturate(max(z.z - tex2D(ShadowMap, t).r, 0) * (parthf ? 8000 * t.y : 1500) - 0.3));
+    }
+    float step1 = smoothstep(0.56, 0.60, lit), step2 = smoothstep(0.86, 0.90, lit);
+    float3 shade = col.rgb * lerp(pow(float3(0.42, 0.38, 0.66), ShadeDepth * 2), 1, step1);      // 影は青むらさきに寄せる（つまみ：0 で影なし・1 でいちばん濃い）
+    shade *= 1 + step2 * 0.12;
+    // つや
+    float3 Hv = normalize(L + V);
+    float sp = pow(saturate(dot(N, Hv)), max(SpecularPower, 1)) * step1;
+    shade += MaterialSpecular * LightDiffuse * smoothstep(0.3, 0.5, sp);
+    // ふちの光：光の来る側のふちだけ
+    float rim = smoothstep(0.55, 0.75, 1 - saturate(dot(N, V)));
+    shade += float3(0.55, 0.85, 1.0) * rim * RimPower * 1.8;            // 水色のふちの光（体のまわり全部。つまみ：0 で消える・1 で 2 倍）
+    return float4(shade, col.a);
+}
+technique MainTec < string MMDPass = "object"; > { pass P { VertexShader = compile vs_3_0 Main_VS(); PixelShader = compile ps_3_0 Main_PS(false); } }
+technique MainTecSS < string MMDPass = "object_ss"; > { pass P { VertexShader = compile vs_3_0 Main_VS(); PixelShader = compile ps_3_0 Main_PS(true); } }
+`;
+
+■ 7. 書く前に確かめること
+・technique が 5 つ（object・object_ss・edge・shadow・zplot）ありますか。
+・標準の塗りと並べて、引きの絵でも違いが分かる強さですか（■ 6 の目安）。
+・材質の絵と透明を使っていますか。
+・つまみは ■ 5-2 の形（float・0〜1・1 行に 1 つ・8 個まで）ですか。動かすと見た目が変わりますか。
+・見本と同じ名前を使っていませんか。
+
+■ 8. 入らなかった時
+YuiFX が「追加できませんでした」と出した時は、そこに出た文（何行目かとエラーの文）を利用者が貼ります。その文のとおりに直して、もう一度、全文を返してください。

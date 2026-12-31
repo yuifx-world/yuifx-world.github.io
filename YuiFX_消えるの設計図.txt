@@ -1,0 +1,218 @@
+YuiFX の「消える（現れる）」の設計図
+
+これは、MMD のツール「YuiFX」で使う「消える（現れる）」（モデルの体ごと消えて、戻すと現れる物）を、AI に作ってもらうための説明書です。
+（服の見た目を変えたい時は「変身の設計図」、体から粒を出し続けたい時は「身にまとうの設計図」を使います）
+この文を読んだ AI は、中身のまとめや感想を書かずに、まず次のとおりにだけ返してください。
+
+  読みました。YuiFX の「消える（現れる）」の設計図ですね。何を作りますか？ 下に書いてください。
+  ① 名前（全角 5 文字まで・記号と空白なし）：
+  ② どう消えるか（例：足もとから凍って、氷のかけらになって散る）：
+  ここから下は、決めたい時だけ書いてください（書かなければ、こちらで決めます）。
+  ③ どこから消えるか：足もとから ／ 頭から ／ ばらばらに
+  ④ 粒の大きさ：小さい ／ ふつう ／ 大きい ／ モヤ ／ 粒は出さない
+  ⑤ 光る：はい ／ いいえ
+
+利用者が ①② を書いたら、下の決まりのとおりにファイルを 1 つだけ作り、コードブロックで全文を返してください（ファイルにして渡さないでください）。
+利用者は、返ってきた文をメモ帳などに貼って保存し、MMD の上のメニュー［YuiFX］→［YuiFX の素材を追加…］に入れます。ファイルの名前は何でも構いません。
+
+■ 1. しくみ
+・つまみ「強さ」が 1 本あります。0＝ふつうの姿、1＝全部消えた姿です。利用者はこのつまみをゆっくり 0 → 1 に動かして消し、1 → 0 に戻して現します。
+・だから、見た目は「つまみの値 k（0〜1）」と「時間」だけで決めます。前のコマの事は覚えられません。k を戻せば、そのまま逆に動きます。
+・体の 1 点ごとに「k がいくつになったら消えるか」を決めます。その手前の見た目（焦げる・石になる・凍る など）と、消えた所から出る粒を書きます。
+・影・地面の影・光の当たり方は YuiFX が同じ式で計算します。書きません。
+・あなたが書くのは、下の 6 つの関数だけです（HLSL・DirectX 9・シェーダーモデル 3）。
+
+■ 2. 返す形（この形のまま）
+window.YUIFX_KIERU = window.YUIFX_KIERU || {};
+YUIFX_KIERU["名前"] = `
+（ここに 6 つの関数）
+`;
+
+・名前：全角 5 文字まで。記号と空白は使えません。見本の名前（もえる見本・すな見本）は使えません。
+・必ずコードブロック 1 つ（```javascript で始めて ``` で終わる）に入れて返してください。前後に説明の文を書かないでください。
+
+■ 3. 書く関数（6 つとも要ります。名前と引数はこのまま）
+
+(1) float kie_when(float3 Q, float v)
+    その点が消える時の k（0〜1）。Q＝立ち姿での場所／v＝高さ（足もと 0 〜 頭 1）。
+    k がこの数を越えた所から消えます。全部の点で 0.05〜0.95 に入るようにしてください（0 に近いと動かす前から消え、1 を越えると最後まで残ります）。
+    例：足もとから＝0.2 + 0.6 * v／頭から＝0.8 - 0.6 * v。V3 でむらを足すと、線がまっすぐになりません。
+
+(2) float3 kie_body(float3 P, float3 Q, float v, float k)
+    消える前の体の動き。P＝その点の今の場所。動かさない時は return P; だけ書きます。
+    例：崩れ落ちる・ちぢむ・浮き上がる。
+
+(3) float kie_count()
+    粒の数。0＝粒を出さない／300〜900＝大きい粒（蝶・花びら・かけら）／999999＝全部の頂点を粒にする（砂・ちり）。
+
+(4) void kie_grain(inout KIG g, float k, float t)
+    粒 1 つの場所と大きさ。k＝つまみの値／t＝時間（秒）。
+    読める物：g.P＝その粒が生まれる体の点（踊った姿）／g.Q＝同じ点の立ち姿での場所／g.N＝面の向き
+              g.C＝足もとの真ん中（踊りについて行く）／g.A＝つまみのモデルの「センター」（床の高さ・動かない）
+              g.h・g.h2＝粒ごとの乱数（float3・0〜1）
+    書く物：g.pos＝粒の場所／g.size＝粒の大きさ（0 のままなら出ません）／g.nrm＝粒の面の向き（光の当たり方）／g.e＝kie_look に渡す好きな数 4 つ
+    ・その粒を出すのは、その点が消えた後です。float w = k - kie_when(g.Q, Height(g.Q)); が 0 より大きい時だけ g.size を入れます。
+    ・w が大きくなるほど（＝消えてから k が進むほど）遠くへ動かすと、つまみを動かすのに合わせて飛んで行きます。
+    ・床に落ちて残る物は、落ちた後の場所を g.Q と乱数だけで決めてください（g.P を使うと、踊りに合わせて床の物が動きます）。
+    ・粒を出さない時は、中を空にします。
+
+(5) void kie_look(float2 q, float4 e, float4 h, float px, out float3 base, out float3 emi, out float a)
+    粒 1 つの見た目。q＝粒の中の場所（−1〜1・上が＋）／e＝kie_grain で入れた g.e／h＝乱数／px＝1 ドットの大きさ（q の単位。ふちをなめらかにするのに使う）
+    base＝色（光は YuiFX が当てます）／emi＝自分で光る色／a＝形（1＝見える・0＝見えない）
+    丸い粒の例：a = saturate((1 - length(q)) / px);　粒を出さない時は base = 0; emi = 0; a = 0;
+    ふつうの粒は、重ねても濃くなりません（手前の粒が、後ろの粒を隠します）。a は 0.8 以上の、はっきりした形にしてください。
+    煙・モヤ・オーラ・きりのように、うすい物を重ねて濃くしたい時は、下の「モヤの型」を使います。
+
+(5-2) モヤの型（煙・モヤ・オーラ・きりの時だけ足す。ふつうの粒の時は書かない）
+    float kie_mist() { return 1; }
+    この 1 行を kie_count の下に書くと、うすい粒が重なって濃くなります。
+    ・kie_look の a は 0.2〜0.5 にして、ふちに向かって 0 までなだらかに薄くします（ふちをくっきりさせない）。
+    ・粒は大きめ（g.size 1.0〜3.0）、数は 600〜900 にします。
+    ・まだ消えていない体の手前では、モヤが欠ける事があります。粒は、体が消えた所から外へ流してください。
+
+(6) void kie_skin(inout YMS s, YMG G, float k, float d)
+    消える手前の体の見た目。d＝その点が消えるまでの残り（kie_when − k。0 に近いほど、もうすぐ消える）。
+    s＝材質（書きかえる）：s.base 色／s.rough ざらつき 0〜1／s.metal 金属 0〜1／s.emi 自分で光る色／s.sheen・s.coat・s.film・s.sss・s.aniso（消す時は 0 に近づける）／s.N 面の向き
+    G＝その点：G.Q 立ち姿での場所／G.N 面の向き／G.V カメラへの向き／G.px 1 ドットの大きさ
+    例：ふちを光らせる＝s.emi += 色 * exp(-d * 40);　手前を黒くする＝s.base = lerp(s.base, 黒, smoothstep(0.15, 0.03, d));
+
+■ 4. 使える道具（YuiFX が用意してある物。自分で作り直さない）
+どの関数でも使える物：
+  float  V3(float3 p)      なめらかなむら（0〜1）
+  float  H31(float3 p)     乱数（0〜1）
+  float3 H33(float3 p)     乱数 3 つ
+  float  Height(float3 Q)  高さ（足もと 0 〜 頭 1）
+  float  Tall()            身長（MMD の単位）
+  float3 Rest(float3 Q)    立ち姿のままの場所（踊りについて行かない場所）
+  float3 Anchor()          つまみのモデルの「センター」（床の高さ・動かない）
+  float  YM_Time           時間（秒）
+kie_skin の中だけで使える物：
+  float  F3(float3 p)      細かいむら（0〜1）
+  float4 Crack(float3 p)   ひび。x＝ひびの線までの距離（0＝線の上）
+  void   Stone(s, G, x)    石の質感にする（x＝0〜1）
+HLSL の関数（sin・cos・atan2・lerp・smoothstep・saturate・step・pow・exp・sqrt・length・normalize・dot・cross・frac・floor・abs・min・max）
+
+■ 5. 大きさの目安（MMD の単位）
+・ふつうのモデルは 身長およそ 20・肩はば 3.5・腕の太さ 0.8 です。
+・粒の大きさ g.size：砂・ちり＝0.05〜0.15（kie_count は 999999）／かけら・花びら＝0.3〜0.6／蝶・星など形が分かってほしい物＝0.6〜1.5（kie_count は 300〜900）。
+・利用者が ④ を書いた時：小さい＝0.05〜0.15 で全部の頂点／ふつう＝0.3〜0.6 で 600 個／大きい＝0.8〜1.5 で 400 個／モヤ＝モヤの型（■ 3 の 5-2）／粒は出さない＝kie_count は 0。
+・利用者が ③ を書いた時：kie_when を、その向きにします（足もとから＝v が小さいほど早く／頭から＝v が大きいほど早く／ばらばらに＝V3(Q * 0.5) で決める）。
+・利用者が ⑤ を書いた時：はい＝kie_skin のふちと kie_look の emi を光らせる／いいえ＝emi は 0。
+・光る色は 1 を越えてもかまいません（8 まで）。
+
+■ 6. 守ること
+・関数と変数の名前は半角の英数字。日本語は // の説明の行にだけ書けます。
+・自分で足す関数は、名前の頭に u_ を付けてください（例：float u_fall(float t)）。kie_skin より上に書きます。
+・kie_skin の中でしか使えない物（F3・Crack・Stone・YMS・YMG）を、ほかの 5 つの関数と u_ の関数で使わないでください。
+・kie_when・kie_body・kie_grain の中では、fwidth・ddx・ddy は使えません。
+・# で始まる行（#define・#include）は使えません。texture・sampler・technique・pass・shared・compile も使えません。
+・式の中に " と ` と ${ は書けません。
+・for を使う時は [unroll] を付け、回数は決まった数（16 回まで）にしてください。
+・「色を変える」のつまみは YuiFX が付けます。書かないでください。
+・つまみを戻した時に、そのまま逆に動く式にしてください（時間 t だけで進む動きは、ゆらぎ・またたきにだけ使います）。
+
+■ 7. 見本（どちらも、YuiFX にはじめから入っている物と同じ式です。このくらいの出来を目指してください）
+
+見本 1：焼けて消える（粒なし。足もとから黒く焦げ、ひびが赤く光り、火のふちを残して消える）
+window.YUIFX_KIERU = window.YUIFX_KIERU || {};
+YUIFX_KIERU["もえる見本"] = `
+// いつ消えるか：足もとから上へ。むらを付けて、燃え広がる形にする
+float kie_when(float3 Q, float v) {
+    float3 p = Q * 1.6 + 70;
+    float n = (V3(p) * 0.55 + V3(p * 2.13 + 3.7) * 0.30 + V3(p * 4.37 + 9.1) * 0.15) * 0.7 + V3(Q * 7 + 5) * 0.3;
+    return (0.30 + v + (n - 0.5) * 0.55) / 1.75;
+}
+// 体は動かさない
+float3 kie_body(float3 P, float3 Q, float v, float k) { return P; }
+// 粒は出さない
+float kie_count() { return 0; }
+void kie_grain(inout KIG g, float k, float t) { }
+void kie_look(float2 q, float4 e, float4 h, float px, out float3 base, out float3 emi, out float a) { base = 0; emi = 0; a = 0; }
+// 消える手前：黒く焦げて、ひびが赤く光り、消えるふちが火の色に光る
+void kie_skin(inout YMS s, YMG G, float k, float d) {
+    float f = -d * 1.75;
+    float n = F3(G.Q * 1.6 + 70) * 0.7 + V3(G.Q * 7 + 5) * 0.3;
+    float ed = exp(f * 60), ch = smoothstep(-0.26, -0.06, f);
+    float fl = 0.7 + 0.5 * V3(G.Q * 4 + float3(0, -YM_Time * 2.2, 0));
+    float4 c = Crack(G.Q * 3.0);
+    float cr = exp(-c.x * 34) * smoothstep(-0.20, -0.03, f);
+    s.base = lerp(s.base, float3(0.014, 0.011, 0.010) * (0.6 + n), ch);
+    s.rough = lerp(s.rough, 0.95, ch);
+    s.film *= 1 - ch; s.coat *= 1 - ch; s.sheen *= 1 - ch; s.metal *= 1 - ch; s.aniso *= 1 - ch; s.sss *= 1 - ch;
+    s.emi += (float3(1.0, 0.20, 0.02) * (ed * 3.2 + cr * 1.3 * fl) + float3(1.0, 0.62, 0.20) * pow(ed, 3) * 4.0) * fl;
+}
+`;
+
+見本 2：砂になって崩れる（全部の頂点が粒。石になり、ひびが入り、かたまりごと落ちて砂の山になる）
+window.YUIFX_KIERU = window.YUIFX_KIERU || {};
+YUIFX_KIERU["すな見本"] = `
+// つまみ 0〜0.45＝石になってひびが入る。0.45〜1＝崩れる（2.6 秒ぶん）
+float u_T(float k) { return (k - 0.45) / 0.55 * 2.6; }
+// その所が落ちはじめる秒（なめらか＝大きなかたまりで落ちる・足もとから）
+float u_dl(float3 Q) { return 0.34 * V3(Q * 0.33 + 3.0) + 0.10 * Height(Q); }
+// その所が砂になる秒
+float u_gd(float3 Q) { return u_dl(Q) + 0.02 + 0.22 * V3(Q * 1.5 + 11.0) + 0.13 * V3(Q * 5.0 + 5.0) + 0.05 * H31(floor(Q / 0.07)); }
+// 砂の山の高さ（半径 4.8・高さ 3.0。grow＝積もった割合）
+float u_surf(float2 d, float grow) {
+    float r = length(d) / 4.8;
+    float b = (V3(float3(d * 0.8, 4)) - 0.5) * 0.5 + (V3(float3(d * 2.3, 9)) - 0.5) * 0.2;
+    float x = saturate(1 - r * (1 + b * 0.45));
+    return max(3.0 * lerp(x, x * x * (3 - 2 * x), 0.95) * grow * (1 + b * 0.7), 0);
+}
+float kie_when(float3 Q, float v) { return 0.45 + u_gd(Q) * 0.55 / 2.6; }
+// 体：砂になる前に、かたまりごと下へ落ちる
+float3 kie_body(float3 P, float3 Q, float v, float k) {
+    float t = max(u_T(k) - u_dl(Q), 0);
+    P.y = min(P.y, max(P.y - 0.5 * 95.0 * t * t, Anchor().y - 0.4));
+    return P;
+}
+// 全部の頂点を砂の粒にする
+float kie_count() { return 999999; }
+// 粒：重さで落ちて、砂の山に積もる。落ちたあとの場所は立ち姿（Q）と乱数だけで決める＝踊っても山は動かない
+void kie_grain(inout KIG g, float k, float t) {
+    float T = u_T(k); float3 h = g.h, h2 = g.h2, A = g.A;
+    float early = step(h2.z, 0.035) * step(3.0, g.P.y - A.y);
+    float dl = early > 0.5 ? -0.75 + 0.72 * h2.x : u_dl(g.Q), gd = early > 0.5 ? dl : u_gd(g.Q);
+    float far = step(0.93, h.y), y0 = max(g.P.y - A.y, 0.05), yq = max(Height(g.Q) * Tall(), 0.05);
+    float2 d0 = g.P.xz - A.xz;
+    float a = atan2(g.Q.z, g.Q.x + 0.0001) + (h.z - 0.5) * 3.4;
+    float r = min(4.8 * (far > 0.5 ? 0.9 + 1.1 * h2.x * h2.x : sqrt(h.x) * 1.02), length(g.Q.xz) + 0.6 * yq + 0.5);
+    float2 tg = float2(cos(a), sin(a)) * r;
+    float up = smoothstep(0.05, 0.80, dl + sqrt(2 * yq / 95.0)), yr = u_surf(tg, up) + (h.z - 0.35) * 0.10;
+    float tl = dl + sqrt(2 * max(y0 - yr, 0.02) / 95.0), p = saturate((T - gd) / max(tl - gd, 0.10));
+    float tb = max(T - tl, 0), land = step(tl, T), tf = max(T - dl, 0);
+    float v0 = (9 * h2.x + 3) * step(h2.y, 0.05), tt = min(tb, 2 * v0 / 95.0);
+    float2 xz = lerp(lerp(d0, tg, p * p) + (h2.xy - 0.5) * 2.2 * p * (1 - p), tg, land);
+    float y = lerp(max(y0 - 0.5 * 95.0 * tf * tf, yr), yr + v0 * tt - 0.5 * 95.0 * tt * tt, land);
+    float e = 0.25;
+    float2 gr = float2(u_surf(xz + float2(e, 0), up) - u_surf(xz - float2(e, 0), up), u_surf(xz + float2(0, e), up) - u_surf(xz - float2(0, e), up)) / (2 * e);
+    g.nrm = lerp(h - 0.5 + float3(0, 0.25, 0), float3(-gr.x, 1, -gr.y) + (h - 0.5) * 0.9, land);
+    g.e = float4(h.y, h.z, 0, 0);
+    if (T > gd && k > 0.02) { g.pos = float3(A.x + xz.x, A.y + y, A.z + xz.y); g.size = 0.050 + 0.085 * h.x * h.x * h.x; }
+}
+// 粒 1 つ：砂の色。光は YuiFX が当てる
+void kie_look(float2 q, float4 e, float4 h, float px, out float3 base, out float3 emi, out float a) {
+    base = lerp(float3(0.36, 0.30, 0.22), float3(0.56, 0.48, 0.36), e.x) * lerp(0.62, 1.15, e.y); emi = 0; a = 1;
+}
+// 体：石になる → ひびが入る → 砂の色になって消える
+void kie_skin(inout YMS s, YMG G, float k, float d) {
+    Stone(s, G, saturate(k / 0.30));
+    float w = d * 2.6 / 0.55, c = smoothstep(0.26, 0.46, k);
+    float x = min(Crack(G.Q / 1.15 + 3.0).x * 1.15, Crack(G.Q / 0.42 + 8.0).x * 0.42 + 0.06 * (1 - c));
+    float li = saturate(1.2 - x / (0.006 + 0.034 * c + G.px * 0.5)) * c, ed = smoothstep(0.16, 0.0, w) * step(0.30, k);
+    s.base *= 1 - li * 0.88;
+    s.base = lerp(s.base, float3(0.46, 0.39, 0.29) * (0.6 + 0.7 * V3(G.Q * 26)), max(ed, c * 0.45));
+    s.rough = 0.95; s.film = 0;
+}
+`;
+
+■ 8. 書く前に確かめること
+・6 つの関数が全部ありますか。
+・煙・モヤ・オーラなのに、kie_mist を書き忘れていませんか。
+・kie_when は、全部の点で 0.05〜0.95 に入りますか。
+・kie_grain は、その点が消えた後（k が kie_when を越えた後）にだけ g.size を入れていますか。
+・kie_skin でしか使えない物を、ほかの関数で使っていませんか。
+・名前は全角 5 文字までですか。見本と同じ名前を使っていませんか。
+
+■ 9. 入らなかった時
+YuiFX が「追加できませんでした」と出した時は、そこに出た文を利用者が貼ります。その文のとおりに直して、もう一度、全文を返してください。
